@@ -12,9 +12,13 @@ try {
   console.log(await p.evaluate(() => window.bench));
   const mode = p.locator("select").first();
   console.log(await mode.locator("option").first().textContent());
-  for (const m of process.argv.includes("--full")
-    ? ["off", "split", "on", "fast"]
-    : ["off", "fast"]) {
+  for (const m of process.argv.includes("--matrix")
+    ? ["off", "split", "on", "matrix", "on", "fast"]
+    : process.argv.includes("--full")
+      ? ["off", "split", "on", "fast"]
+      : ["off", "fast"]) {
+    if (m === "matrix" && (await mode.locator("[value=matrix]").isDisabled()))
+      throw Error("Matrix feature unavailable");
     await mode.selectOption(m);
     await p.waitForFunction(
       (v) => document.querySelector("output").textContent.endsWith("/ " + v),

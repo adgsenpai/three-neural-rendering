@@ -1,3 +1,4 @@
+import { matrixDevice, projections } from "./projections.js";
 import { createStudent } from "./compact.js";
 import * as T from "three/webgpu";
 import {
@@ -19,7 +20,21 @@ window.bench = main().catch((e) => {
   throw e;
 });
 async function main() {
-  const { renderer, device } = await createNRRenderer();
+  let requested;
+  const option = mode.querySelector("[value=matrix]");
+  try {
+    const adapter = await navigator.gpu?.requestAdapter({
+      powerPreference: "high-performance",
+    });
+    if (adapter?.features.has("chromium-experimental-subgroup-matrix"))
+      requested = await matrixDevice(adapter);
+  } catch (e) {
+    console.warn(e.message);
+  }
+  option.disabled = !requested;
+  if (!requested) option.textContent = "Subgroup matrices unavailable";
+  const { renderer, device } = await createNRRenderer({ device: requested });
+  let kernels;
   const canvas = renderer.domElement;
   document.querySelector("main").prepend(canvas);
 
@@ -65,7 +80,7 @@ async function main() {
       last = m;
       lastId = id;
     }
-    if ((m === "on" || m === "split") && !built) {
+    if ((m === "on" || m === "split" || m === "matrix") && !built) {
       note.textContent = "Compiling 451 dispatches…";
       mode.disabled = true;
       try {
@@ -87,12 +102,23 @@ async function main() {
         mode.disabled = false;
       }
     }
+    if (m === "matrix" && !kernels) {
+      try {
+        kernels = await projections(pass.backend);
+      } catch (e) {
+        option.disabled = true;
+        notice.textContent = e.message;
+        mode.value = "on";
+        m = "on";
+      }
+    }
+    if (kernels) kernels.set(m === "matrix" ? 3 : 0);
     if (!document.querySelector("input").checked) angle += 0.012;
     pose(id, angle);
     const start = performance.now();
     if (m === "fast") fast.render();
     else {
-      pass.view = m;
+      pass.view = m === "matrix" ? "on" : m;
       await pass.render();
     }
     await device.queue.onSubmittedWorkDone();

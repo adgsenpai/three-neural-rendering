@@ -1,5 +1,7 @@
 # Can Three.js run a neural rendering pass in 20 ms?
 
+[Full network subgroup benchmarks and numerical checks](PROJECTIONS.md)
+
 **ADGSTUDIOS · 31 December 2026 · RTX 5060 Laptop GPU**
 
 The full OpenDLSS-NR network missed 20 ms on all 120 measured frames at 512 × 320. The fastest scene median was 123.8 ms. A compact shader trained on three scenes stayed within budget on all 1,440 measured frames, including an unseen fourth scene. Its output approximates local colour and contrast. It cannot reproduce general generative rendering, temporal history or material synthesis.

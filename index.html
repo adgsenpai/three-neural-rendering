@@ -58,7 +58,10 @@
       <option value="fast">Compact · analytic example</option>
       <option value="off">Original</option>
       <option value="split">Original | full network</option>
-      <option value="on">Full network · experimental</option></select
+      <option value="on">Full network · experimental</option>
+      <option value="matrix" disabled>
+        Full · subgroup projections
+      </option></select
     ><select id="scene" aria-label="Scene">
       <option value="0">Brass knot</option>
       <option value="1">Ceramics</option>
@@ -70,7 +73,8 @@
   <p id="notice">
     Compact mode runs a 64-unit colour and edge model. Full and split modes
     require local weights and may take a minute to compile. Split shows the
-    original on the left. Timings include GPU completion.
+    original on the left. Subgroup mode replaces two projections on compatible
+    NVIDIA devices. Rounding may change pixels. Timings include GPU completion.
   </p>
   <small>Made with love by ADGSTUDIOS</small>
   <script type="module" src="./app.js"></script>

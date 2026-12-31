@@ -13,3 +13,6 @@ weights/
 /comparison.json
 /matrix.json
 __pycache__/
+
+/projections.json
+/temporal.json
