@@ -1,0 +1,19 @@
+{
+  "name": "three-neural-rendering",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "prepareNR": "bash prepare.sh",
+    "build": "esbuild viewer.js --bundle --format=esm --outfile=viewer.bundle.js",
+    "start": "npm run build && python3 server.py",
+    "full": "mkdir -p pairs && node suite.mjs",
+    "compact": "node compactrun.mjs && python3 metrics.py",
+    "matrix": "node matrix.mjs",
+    "test": "node verify.mjs"
+  },
+  "dependencies": {
+    "three": "0.186.0",
+    "playwright-core": "1.66.1",
+    "esbuild": "0.28.2"
+  }
+}

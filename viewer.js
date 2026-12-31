@@ -1,0 +1,119 @@
+import { createStudent } from "./compact.js";
+import * as T from "three/webgpu";
+import {
+  createNRRenderer,
+  NRModel,
+  DlssNrPass,
+  backendBuilder,
+  tslBackend,
+} from "./upstream/packages/three-dlss-nr/src/index.ts";
+import { referenceWgslBackend } from "./upstream/packages/three-dlss-nr/src/reference-backend/index.ts";
+import { generateSyntheticModel } from "./upstream/packages/three-dlss-nr/src/synthetic/index.ts";
+
+import { setup } from "./scenes.js";
+import example from "./example.json";
+const note = document.querySelector("output"),
+  mode = document.querySelector("select");
+window.bench = main().catch((e) => {
+  note.textContent = e.message;
+  throw e;
+});
+async function main() {
+  const { renderer, device } = await createNRRenderer();
+  const canvas = renderer.domElement;
+  document.querySelector("main").prepend(canvas);
+
+  const { scene, camera, pose } = setup();
+  const pass = new DlssNrPass({
+    renderer,
+    scene,
+    camera,
+    width: 512,
+    height: 320,
+    view: "off",
+  });
+  pass.setSettings({ intensity: 0.35 });
+  let params = example;
+  const local =
+    location.hostname === "127.0.0.1" || location.hostname === "localhost";
+  if (local) {
+    const res = await fetch("./local.json");
+    if (res.ok) {
+      params = await res.json();
+      mode.options[0].textContent = "Compact · local fit";
+    }
+  }
+  const fast = createStudent(renderer, scene, camera, 1280, 800, params);
+  const picker = document.querySelector("#scene"),
+    notice = document.querySelector("#notice");
+  let built = false,
+    last = "",
+    angle = 0,
+    lastId = -1;
+  async function tick() {
+    let m = mode.value;
+    const id = Number(picker.value);
+    if (id !== lastId || m !== last) {
+      renderer.setSize(
+        m === "fast" ? 1280 : 512,
+        m === "fast" ? 800 : 320,
+        false,
+      );
+      camera.aspect = 1.6;
+      camera.updateProjectionMatrix();
+      pass.resetHistory();
+      last = m;
+      lastId = id;
+    }
+    if ((m === "on" || m === "split") && !built) {
+      note.textContent = "Compiling 451 dispatches…";
+      mode.disabled = true;
+      try {
+        if (!local) throw Error("Full mode needs a local server.");
+        const check = await fetch("./weights/manifest.json");
+        if (!check.ok)
+          throw Error("Place an authorized model in weights/ and reload.");
+        const model = await NRModel.load(
+          new URL("./weights", location.href).href,
+        );
+        await pass.setNetwork(backendBuilder(referenceWgslBackend, model));
+        if (pass.state !== "ready") throw Error(pass.message);
+        built = true;
+      } catch (e) {
+        notice.textContent = e.message;
+        mode.value = "off";
+        m = "off";
+      } finally {
+        mode.disabled = false;
+      }
+    }
+    if (!document.querySelector("input").checked) angle += 0.012;
+    pose(id, angle);
+    const start = performance.now();
+    if (m === "fast") fast.render();
+    else {
+      pass.view = m;
+      await pass.render();
+    }
+    await device.queue.onSubmittedWorkDone();
+    note.textContent =
+      canvas.width +
+      " × " +
+      canvas.height +
+      "  /  " +
+      (performance.now() - start).toFixed(1) +
+      " ms  /  " +
+      device.adapterInfo.vendor +
+      " / " +
+      m;
+  }
+  await tick();
+  async function animate() {
+    await tick();
+    requestAnimationFrame(() =>
+      animate().catch((e) => (note.textContent = e.message)),
+    );
+  }
+  requestAnimationFrame(animate);
+  return note.textContent;
+}

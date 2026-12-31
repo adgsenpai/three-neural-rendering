@@ -1,0 +1,15 @@
+upstream/
+node_modules/
+pairs/
+weights/
+*.safetensors
+*.bin
+*.png
+*.log
+*.bundle.js
+/local.json
+/teacher.json
+/compact.json
+/comparison.json
+/matrix.json
+__pycache__/

@@ -1,0 +1,57 @@
+# Three.js neural rendering lab
+
+[Read the RTX 5060 test report](REPORT.md) · [Raw frame times](results/) · [Experimental matrix test](matrix.mjs)
+
+A WebGPU comparison viewer with four procedural scenes. The compact pass fits a small colour and edge model. The full pass runs the community OpenDLSS-NR implementation with a compatible local model. This is independent research by ADGSTUDIOS and has no NVIDIA endorsement.
+
+**The compact pass met 20 ms on the test laptop. The full network missed it on every measured frame.** The two modes perform different work.
+
+## Run locally
+
+Use Node 22+, npm, Python 3, Git, Bash and a recent WebGPU browser. The setup script fetches pinned source code. It does not retrieve any model.
+
+```bash
+git clone https://github.com/adgsenpai/three-neural-rendering.git
+cd three-neural-rendering
+npm ci
+npm run prepareNR
+npm test
+npm start
+```
+
+Open [localhost on port 8056](http://127.0.0.1:8056/). Pick a scene, freeze rotation and switch modes. Stop with Ctrl+C. The server listens on loopback. Use a trusted machine since other local clients can read files served by this process.
+
+| Mode | Input | What you see |
+|---|---|---|
+| Original | No model | Three.js with the reference display transform |
+| Compact | Included example.json or your local.json | 64 ReLU units fitted to an analytic contrast and colour curve by default |
+| Full | Authorized local weights | 451 WebGPU dispatches and temporal history |
+| Split | Same as full | Original left, full output right |
+
+The bundled example is independent of the private benchmark checkpoint. It demonstrates the same compact architecture with a different appearance. Regenerate it with `python3 train.py --public`. For full mode put a compatible manifest in `weights/manifest.json` and binaries in `weights/model/stages/`. Use only models you have rights to use. Expect a long initial compile. The full path requires shader-f16 and 32 KiB of workgroup storage.
+
+## Reproduce the experiments
+
+The browser scripts target Linux with Google Chrome and the NVIDIA Vulkan ICD. They use Playwright's temporary headless profile with experimental WebGPU flags. Run only on trusted local code in an isolated environment. No extensions or permanent browser changes are required. Install NumPy and Pillow in a Python virtual environment for fitting and comparisons.
+
+```bash
+# With the viewer running, in another terminal
+node check.mjs
+# Add --full to exercise split and full with a compatible model
+# Independent matrix microbenchmark
+npm run matrix
+# With your own compatible model
+npm run full
+OPENBLAS_NUM_THREADS=1 python3 train.py
+npm run compact
+```
+
+These commands generate local measurements and fitted parameters outside the tracked results directory. Restart the viewer or reload to use local.json. The matrix script expects the experimental Chromium subgroup matrix API and a 32-lane NVIDIA subgroup. It reports errors on unsupported systems. The benchmark uses an internal presentation method from the pinned library for pixel readback. Keep the upstream pin when reproducing results.
+
+The `npm test` command recalculates timing summaries from the archived observations. It does not invoke the GPU. See [the report](REPORT.md) for the exact scope and failure cases.
+
+## Credits
+
+[Three.js](https://github.com/mrdoob/three.js), [bhouston/three-dlss-nr](https://github.com/bhouston/three-dlss-nr) and [maanHimself/OpenDLSS-NR](https://github.com/maanHimself/OpenDLSS-NR) retain their respective licences and notices. The viewer, scenes, compact model fitting, matrix experiment and benchmark harness live in this repository.
+
+Made with love by ADGSTUDIOS.
