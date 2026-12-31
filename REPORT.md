@@ -1,5 +1,7 @@
 # Can Three.js run a neural rendering pass in 20 ms?
 
+[Latest FP8 and window attention benchmarks](ACCELERATION.md)
+
 [Full network subgroup benchmarks and numerical checks](PROJECTIONS.md)
 
 **ADGSTUDIOS · 31 December 2026 · RTX 5060 Laptop GPU**

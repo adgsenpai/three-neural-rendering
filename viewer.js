@@ -1,3 +1,4 @@
+import { hotKernels } from "./hot.js";
 import { matrixDevice, projections } from "./projections.js";
 import { createStudent } from "./compact.js";
 import * as T from "three/webgpu";
@@ -34,7 +35,9 @@ async function main() {
   option.disabled = !requested;
   if (!requested) option.textContent = "Subgroup matrices unavailable";
   const { renderer, device } = await createNRRenderer({ device: requested });
-  let kernels;
+  let kernels, hot;
+  const hotOption = mode.querySelector("[value=hot]");
+  hotOption.disabled = !requested;
   const canvas = renderer.domElement;
   document.querySelector("main").prepend(canvas);
 
@@ -80,7 +83,10 @@ async function main() {
       last = m;
       lastId = id;
     }
-    if ((m === "on" || m === "split" || m === "matrix") && !built) {
+    if (
+      (m === "on" || m === "split" || m === "matrix" || m === "hot") &&
+      !built
+    ) {
       note.textContent = "Compiling 451 dispatches…";
       mode.disabled = true;
       try {
@@ -102,7 +108,7 @@ async function main() {
         mode.disabled = false;
       }
     }
-    if (m === "matrix" && !kernels) {
+    if ((m === "matrix" || m === "hot") && !kernels) {
       try {
         kernels = await projections(pass.backend);
       } catch (e) {
@@ -112,13 +118,28 @@ async function main() {
         m = "on";
       }
     }
-    if (kernels) kernels.set(m === "matrix" ? 3 : 0);
+    if (m === "hot" && !hot) {
+      mode.disabled = true;
+      note.textContent = "Compiling experimental FP8 and attention kernels…";
+      try {
+        hot = await hotKernels(pass.backend);
+      } catch (e) {
+        notice.textContent = e.message;
+        hotOption.disabled = true;
+        mode.value = "on";
+        m = "on";
+      } finally {
+        mode.disabled = false;
+      }
+    }
+    if (kernels) kernels.set(m === "matrix" || m === "hot" ? 3 : 0);
+    if (hot) hot.set(m === "hot" ? 3 : 0);
     if (!document.querySelector("input").checked) angle += 0.012;
     pose(id, angle);
     const start = performance.now();
     if (m === "fast") fast.render();
     else {
-      pass.view = m === "matrix" ? "on" : m;
+      pass.view = m === "matrix" || m === "hot" ? "on" : m;
       await pass.render();
     }
     await device.queue.onSubmittedWorkDone();

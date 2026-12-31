@@ -1,5 +1,7 @@
 # Three.js neural rendering lab
 
+[Latest FP8 and window attention benchmarks](ACCELERATION.md)
+
 [Full network subgroup benchmarks and numerical checks](PROJECTIONS.md)
 
 [Read the RTX 5060 test report](REPORT.md) · [Raw frame times](results/) · [Experimental matrix test](matrix.mjs)
@@ -30,6 +32,7 @@ Open [localhost on port 8056](http://127.0.0.1:8056/). Pick a scene, freeze rota
 | Full | Authorized local weights | 451 WebGPU dispatches and temporal history |
 | Split | Same as full | Original left, full output right |
 | Full · subgroup projections | Local weights and supported experimental NVIDIA WebGPU device | Two faster FP16 kernels with possible pixel differences |
+| Full · approximate FP8 + attention | Local weights and experimental NVIDIA WebGPU | Modified arithmetic throughout the full graph |
 
 The bundled example is independent of the private benchmark checkpoint. It demonstrates the same compact architecture with a different appearance. Regenerate it with `python3 train.py --public`. For full mode put a compatible manifest in `weights/manifest.json` and binaries in `weights/model/stages/`. Use only models you have rights to use. Expect a long initial compile. The full path requires shader-f16 and 32 KiB of workgroup storage.
 

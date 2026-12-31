@@ -9,9 +9,11 @@
     "full": "mkdir -p pairs && node suite.mjs",
     "compact": "node compactrun.mjs && python3 metrics.py",
     "matrix": "node matrix.mjs",
-    "test": "node verify.mjs && node verify-projections.mjs",
+    "test": "node verify.mjs && node verify-projections.mjs && node verify-hot.mjs && node verify-motion.mjs",
     "projections": "node experiment.mjs",
-    "temporal": "node temporal.mjs"
+    "temporal": "node temporal.mjs",
+    "hot": "node hotbench.mjs",
+    "motion": "node motion.mjs"
   },
   "dependencies": {
     "esbuild": "0.28.2",
