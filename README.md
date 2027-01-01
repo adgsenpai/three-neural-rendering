@@ -1,5 +1,7 @@
 # Three.js neural rendering lab
 
+[FP8 expansion tile comparison at 640 × 384](EXPAND.md)
+
 [640 × 384 window attention and FP8 comparison](ISOLATE.md)
 
 [Third generation kernels and median timings](SPEED.md)

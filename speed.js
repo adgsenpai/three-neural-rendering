@@ -7,7 +7,7 @@ import { gpuAdapter } from "./adapter.js";
 import { matrixDevice, projections } from "./projections.js";
 import { hotKernels } from "./hot.js";
 import * as retain from "./retain.js";
-import { streamFrames, turboKernels } from "./turbo.js";
+import { streamFrames, turboKernels, tiling } from "./turbo.js";
 import { setup } from "./scenes.js";
 window.bench = main();
 async function main() {
@@ -38,6 +38,20 @@ async function main() {
   const variants = modes.filter(m => m.startsWith("turbo"))
     .map(m => m === "turbo-stream" || maskFor.has(m) ? "turbo" : m);
   for (const m of new Set(variants)) {
+    // Change only the ten non-residual K32 N128 FP8 expansions.
+    const expansion = m.match(/^turbo-expand-([24])$/);
+    if (expansion) {
+      let hits = 0;
+      turbos[m] = await turboKernels(backend, { tile(o) {
+        if (o.K !== 32 || o.N !== 128 || o.batches !== 1 || o.residual ||
+            o.output !== "e4" || o.partition) return tiling(o);
+        hits++;
+        return { R: 16, C: 128, r: 1, c: Number(expansion[1]) };
+      } });
+      if (!hits) throw Error("No matching expansions");
+      console.log(m, "matching expansions", hits);
+      continue;
+    }
     // turbo-RxC-rxc fixes the tiles, for tuning.
     const t = m.match(/^turbo-(\d+)x(\d+)-(\d)x(\d)/);
     turbos[m] = await turboKernels(backend, t ? { tile: (o) => {
