@@ -20,7 +20,7 @@
 
 A WebGPU comparison viewer with four procedural scenes. The compact pass fits a small colour and edge model. The full pass runs the community OpenDLSS-NR implementation with a compatible local model. This is independent research by ADGSTUDIOS and has no NVIDIA endorsement.
 
-The approximate full turbo network at 512 × 320 had a 19.05 ms frame median. **72 of 80 frames finished below 20 ms.** See the [frame budget analysis](FRAME-BUDGET.md) for missed deadlines, reference image errors and the separate compact benchmark context.
+The [second round](SPEED.md) recorded 119 of 120 streamed frames below 20 ms at 512 × 320. At [640 × 384](WIDE.md), all 120 streamed frames missed the deadline. The [first round](FRAME-BUDGET.md) used earlier kernels.
 
 ## Run locally
 

@@ -1,3 +1,4 @@
+import { sequenceMeter } from "./sequence.js";
 // Paired timing of the full network with interchangeable kernels. Options come from the page address.
 import * as T from "three/webgpu";
 import { createNRRenderer, NRModel, DlssNrPass, backendBuilder } from "./upstream/packages/three-dlss-nr/src/index.ts";
@@ -29,7 +30,9 @@ async function main() {
   const kept = needs((m) => +m & 8) ? await hotKernels(backend, retain) : null;
   const t0 = performance.now();
   const turbos = {}, stream = streamFrames(backend);
-  for (const m of modes.filter((m) => m.startsWith("turbo") && m !== "turbo-stream")) {
+  const variants = modes.filter(m => m.startsWith("turbo"))
+    .map(m => m === "turbo-stream" ? "turbo" : m);
+  for (const m of new Set(variants)) {
     // turbo-RxC-rxc fixes the tiles, for tuning.
     const t = m.match(/^turbo-(\d+)x(\d+)-(\d)x(\d)/);
     turbos[m] = await turboKernels(backend, t ? { tile: (o) => {
@@ -110,8 +113,15 @@ async function main() {
       }
     }
     check();
-    if (blocks) for (const mode of modes) for (const ref of modes) if (ref !== mode && modes.indexOf(ref) < modes.indexOf(mode))
-      shots[mode].forEach((s, n) => checks.push({ id, mode, ref, frame: q.has("every") ? n : n ? frames - 1 : 0, ...compare(s, shots[ref][n]) }));
+    if (blocks) for (const mode of modes) for (const ref of modes) if (modes.indexOf(ref) < modes.indexOf(mode)) {
+      const meter = q.has("every") ? sequenceMeter(width, height) : null;
+      shots[mode].forEach((s, n) => {
+        const base = shots[ref][n];
+        const row = { id, mode, ref, frame: meter ? n : n ? frames - 1 : 0, ...compare(s, base) };
+        if (meter) row.temporal = meter(base, s).temporal;
+        checks.push(row);
+      });
+    }
   }
   // The same features again and again: network time alone, modes alternating.
   const replay = [];
