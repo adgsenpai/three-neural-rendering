@@ -1,5 +1,7 @@
 # Three.js neural rendering lab
 
+[Color and motion replay](SWAP.md)
+
 [Color and motion differences before inference](INPUTS.md)
 
 [Box instancing and deadline misses](BOXES.md)

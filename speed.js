@@ -1,3 +1,4 @@
+import { swapInputs } from "./swap.js";
 import { inputDiff } from "./input-diff.js";
 import { sequenceMeter } from "./sequence.js";
 // Paired timing of the full network with interchangeable kernels. Options come from the page address.
@@ -91,6 +92,7 @@ async function main() {
     const raw = await renderer.readRenderTargetPixelsAsync(target, 0, 0, width, height);
     return new Uint8Array(raw.buffer, raw.byteOffset, width * height * 4).slice();
   }
+  if (q.has("swap")) return swapInputs({ renderer, device, pass, set, pose, picture, check, modes, width, height, frames });
   function compare(a, b) {
     let max = 0, total = 0, changed = 0, big = 0;
     for (let i = 0; i < a.length; i++) if (i % 4 !== 3) {

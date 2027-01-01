@@ -21,6 +21,8 @@ try {
   await p.goto(url);
   const o = await p.evaluate(() => window.bench);
   writeFileSync(name + ".json", JSON.stringify(o));
+  if (rest.swap !== undefined) console.log("Completed", o.runs.length, "input sequences");
+  else {
   const f = (x) => x.toFixed(2);
   for (const mode of o.modes) {
     const r = o.results.filter((x) => x.mode === mode), g = o.replay.filter((x) => x.mode === mode).map((x) => x.gpu), c = o.checks.filter((x) => x.mode === mode);
@@ -31,4 +33,5 @@ try {
   if (o.repeats.frames) console.log(`repeated ${o.repeats.frames} frames, different ${o.repeats.odd.length}`, JSON.stringify(o.repeats.odd.slice(0, 12)));
   for (const k of o.kernels) console.log(k.label.padEnd(28), ...["turbo", "7"].filter((m) => k[m]).map((m) => `${m}: rms ${(k[m].rel * 100).toFixed(3)} % changed ${(k[m].changed * 100).toFixed(2)} %  `));
   for (const t of o.profiles.slice(-o.modes.length)) console.log(t.mode, Object.entries(t.sum).sort((a, b) => b[1][0] - a[1][0]).map(([k, [ms, n]]) => `${k}: ${f(ms)} (${n})`).join("\n  "));
+  }
 } finally { await b.close(); }
