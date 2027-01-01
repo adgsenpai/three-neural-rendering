@@ -1,10 +1,12 @@
 import { sequenceMeter } from "./sequence.js";
 
 // Diagnostic only. Intercept the pass after MRT rendering and before feature extraction.
-export async function swapInputs({ renderer, device, pass, set, pose, picture, check, modes, width, height, frames }) {
+export async function swapInputs({ pulse = null, renderer, device, pass, set, pose, picture, check, modes, width, height, frames }) {
   if (modes.join() !== "turbo-fused32-stream,turbo-fused32-boxes-stream" ||
       width !== 512 || height !== 320 || frames !== 20)
     throw Error("Use the 512x320 paired boxes replay with 20 frames");
+  if (pulse !== null && (!Number.isInteger(pulse) || pulse < 1 || pulse >= frames - 1))
+    throw Error("Pulse needs a matching prefix and recovery frames");
   const original = pass.runNetwork;
   const saved = [], reference = [], runs = [];
   let slot = null, mask, calls;
@@ -47,6 +49,8 @@ export async function swapInputs({ renderer, device, pass, set, pose, picture, c
       runs.push({ name, wall, errors });
       for (let i = -5; i < frames; i++) {
         slot = i + 5;
+        // Outside the pulse, replace both instanced inputs, including warmups.
+        mask = pulse !== null && bits !== -1 && i !== pulse ? 3 : bits;
         calls = 0;
         pose(2, 0.25 + i * 0.02);
         const start = performance.now();
@@ -63,7 +67,7 @@ export async function swapInputs({ renderer, device, pass, set, pose, picture, c
         else errors.push(measure(reference[i], output));
       }
     }
-    return { width, height, frames, modes, runs };
+    return { width, height, frames, modes, runs, ...(pulse === null ? {} : { pulse }) };
   } finally {
     delete pass.runNetwork;
     for (const pair of saved) for (const texture of pair) texture.destroy();

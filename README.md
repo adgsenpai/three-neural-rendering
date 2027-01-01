@@ -1,5 +1,7 @@
 # Three.js neural rendering lab
 
+[Single-frame motion and temporal stability](PULSE.md)
+
 [Color and motion replay](SWAP.md)
 
 [Color and motion differences before inference](INPUTS.md)
