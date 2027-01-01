@@ -2,7 +2,7 @@
 
 [quality.js](quality.js) puts the network's work on a full 1920 × 1080 picture while the network itself runs on a small copy. This is independent work on the community OpenDLSS-NR network with an experimental checkpoint of uncertain origin. It is not NVIDIA's product and says nothing about its quality.
 
-**In short:** the pass adds 11 to 16 times less flicker than showing the network's whole picture, keeps edges and lettering sharp, and has no seams that we could see. It is still slow (about 105 to 115 ms on an RTX 5060 laptop). It deepens contrast and shadow. It does not add realistic new material detail.
+**In short:** the pass adds 10 to 14 times less flicker than showing the network's whole picture. Edges, lettering and colours stay as rendered, and we saw no seams. It takes about 43 ms per frame on an RTX 5060 laptop. The visible gain over the plain rendering is small: slightly deeper shading. It adds no realistic new material detail, and it leaves faint smudges behind moving objects.
 
 ![Street: rendered, guided pass, whole network picture, tone 0](figures/quality-street.jpg)
 ![Room: rendered, guided pass, whole network picture, tone 0](figures/quality-room.jpg)
@@ -20,9 +20,9 @@ Full zoom, rendered left, guided right: [street](figures/quality-zoom-street.jpg
 | Control | Default | Effect |
 |---|---:|---|
 | `structure` | 1 | Fine detail. Changes brightness only, so black stays black |
-| `tone` | 0.4 | Broad light and colour. At 0 no broad change is applied |
+| `tone` | 0.4 | Broad light and colour. At 0 no broad change is applied. What remains is the fine part |
 | `colour` | 0.25 | How much of the network's hue change tone lets through |
-| `keepExposure` | 1 | Keeps the average brightness. This checkpoint darkens everything heavily |
+| `keepExposure` | 1 | Gives back the average brightness. This checkpoint darkens everything heavily |
 | `object.userData.neural` | 1 | Mask per object, 0 to 1. The shader reads it per pixel. [Sofa only](figures/quality-mask.jpg) |
 
 Structure, tone, masks and a last place in the pipeline follow [NVIDIA's description of DLSS 5](https://nvidia.com/en-us/geforce/news/dlss-5-3d-guided-neural-rendering/). We found no readable source that states the pass order in Longshot. [The report we found](https://wccftech.com/zelda-ocarina-of-time-remake-pc-port-longshot-ray-tracing-dlss-5/) only says that it supports DLSS 5.
@@ -31,37 +31,42 @@ Structure, tone, masks and a last place in the pipeline follow [NVIDIA's descrip
 
 The camera moves through 17 frames and the car or ball moves too. Each frame is compared with the one before, moved into place with the motion buffer. Hidden surfaces and sky do not count. Values are mean colour levels from 0 to 255.
 
-*Added flicker* is the frame-to-frame error of what the pass adds. *Change* is how much it alters the picture. A weak effect flickers less by nature, so read the ratio too.
+*Added flicker* is the frame-to-frame error of what the pass adds. *Change* is how much it alters the picture.
 
-| | Street: total error | Added flicker | Change | Ratio | Room: total error | Added flicker | Change | Ratio |
-|---|---:|---:|---:|---:|---:|---:|---:|---:|
-| Pass off | 2.45 | 0 | 0 | | 1.16 | 0 | 0 | |
-| Whole picture | 5.46 | 6.67 | 84.3 | 0.079 | 5.17 | 5.72 | 96.8 | 0.059 |
-| **Guided** | **2.33** | **0.59** | **15.4** | **0.039** | **1.29** | **0.36** | **24.0** | **0.015** |
-| Guided, no history | 3.36 | 2.02 | 17.9 | 0.113 | 2.66 | 2.00 | 23.8 | 0.084 |
-| Guided, no rejection | 2.33 | 0.58 | 16.6 | 0.035 | 1.25 | 0.31 | 24.6 | 0.012 |
-| Guided, no blotch filter | 2.35 | 0.69 | 14.4 | 0.047 | 1.42 | 0.55 | 25.0 | 0.022 |
-| Guided, tone 0 | 2.55 | 0.30 | 3.4 | 0.088 | 1.29 | 0.25 | 2.0 | 0.122 |
+| | Street: total error | Added flicker | Change | Room: total error | Added flicker | Change |
+|---|---:|---:|---:|---:|---:|---:|
+| Pass off | 2.45 | 0 | 0 | 1.16 | 0 | 0 |
+| Whole picture | 5.21 | 6.45 | 83.5 | 5.81 | 6.36 | 97.6 |
+| **Guided** | **2.44** | **0.65** | **7.5** | **1.38** | **0.47** | **5.1** |
+| Guided, no history | 3.70 | 2.25 | 5.1 | 2.62 | 1.91 | 4.5 |
+| Guided, no rejection | 2.44 | 0.56 | 6.2 | 1.42 | 0.50 | 5.0 |
+| Guided, no blotch filter | 2.44 | 0.71 | 10.3 | 1.45 | 0.57 | 7.0 |
+| Guided, tone 0 | 2.56 | 0.43 | 5.3 | 1.31 | 0.28 | 3.4 |
 
-- At equal strength the guided pass flickers about 2 times less (street) and 4 times less (room) than the whole picture.
-- The street total is below "pass off" because the pass lowers contrast in the road and bricks. It does not steady the rendering.
-- Without motion vectors, the rendered picture's own error would be 7.88 and 4.53 instead of 2.45 and 1.16. So the vectors work.
-- With a still camera the guided pass adds 0.38 and 0.31, the whole picture 5.07 and 5.54.
+- **Read the change too.** The guided pass alters the picture far less, and a weak effect flickers less by nature. Per level of change it is not steadier (0.09 against 0.07 to 0.08). Most of the whole picture's change is plain darkening, which does not flicker.
+- History is what helps: it cuts the added flicker by 3.5 times (street) and 4 times (room) at a similar change.
+- The pass does not steady the rendering. The total is the same as "off" in the street and 19 % higher in the room.
+- Without motion vectors the rendered picture's own error would be 7.88 and 4.53 instead of 2.45 and 1.16. So the vectors work.
+- With a still camera the guided pass adds 0.29 and 0.27, the whole picture 4.65 and 5.35.
 - After a flagged cut the output equals a fresh start, bit for bit. A large jump is noticed without a flag. A cut inside the room was not, so call `gbuffer.cut()`.
-- At tone 0 the average hue error over 40-pixel blocks is 0.36 and 0.23 levels, the brightness error 2.8 and 1.7.
+- At tone 0, blocks of 40 pixels drift by 0.6 and 0.4 levels in hue and by 4.9 and 3.2 in brightness. That brightness comes from the fine part, so tone 0 is close to the rendered colours but not exact. With structure 0 as well, the picture is untouched.
 
-Raw numbers: [street](results/quality-street.json), [room](results/quality-room.json), [still camera](results/quality-still.json), [cuts](results/quality-cut.json). One run each on a shared laptop, so timings are rough.
+**Kernels.** With the [turbo kernels](SPEED.md) the network takes 37 ms at this size, against about 105 ms with the earlier fast ones and 290 ms with the reference. Added flicker was 0.69 and 0.51 with turbo, 0.62 and 0.49 with the earlier ones, 0.59 and 0.52 with the reference. These kernel runs used the version just before the last colour fix.
+
+Raw numbers: [street](results/quality-street.json), [room](results/quality-room.json), [still camera](results/quality-still.json), [cuts](results/quality-cut.json), [kernels](results/quality-kernels.json). One run each on a shared laptop, so timings are rough.
 
 ## What did not work
 
-- **Rejecting history** did not lower flicker. Without it, dark traces stay on windows behind the tree ([picture](figures/quality-rejection.jpg)). With it, faint comb lines appear on newly uncovered strips. It stays on, but the gain is small.
+- **Rejecting history** has no clear gain: more flicker in the street, less in the room. Without it, dark traces stay on windows beside the tree ([picture](figures/quality-rejection.jpg)). With it, faint comb lines appear on newly uncovered strips. It stays on.
 - **Fading detail in** on uncovered surfaces cut flicker by 8 to 19 %, but left a pale strip behind the car. Removed.
 - **Limiting history to the local range** raised flicker. Off by default (`clampHistory`).
+- **Giving brightness back per channel** turned orange into lemon yellow. All channels now scale alike.
 
 ## Known flaws
 
-- Warm whites turn greyer with tone on. Road and brick texture lose up to 8 % contrast.
-- Faint smudges remain on the road behind the moving car and on plain walls.
+- Smudges remain on the road behind the moving car, and weak blotches on flat road, wall and white lettering.
+- Road and brick texture lose about 5 % contrast, and near-black windows come out slightly lighter.
+- The whole street picture ends up about 4 % darker, because the exposure control does not count the fine part.
 - Tone follows sudden light changes slowly, over some 30 frames.
 - Skinned meshes, morphs, moving textures and see-through materials have no correct motion yet.
 - Tested with two scenes, one GPU and slow camera moves. Upscaling was checked with still pictures only, from 960 × 540 with a plain linear filter.

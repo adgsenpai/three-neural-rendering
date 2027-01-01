@@ -1,5 +1,6 @@
 // Flicker test and still pictures for quality.js. Driven by qualitytest.mjs.
 import { createNRRenderer } from "./upstream/packages/three-dlss-nr/src/index.ts";
+import { gpuAdapter } from "./adapter.js";
 import { matrixDevice } from "./projections.js";
 import { GBuffer, NeuralQuality, Picture, DEFAULTS } from "./quality.js";
 import { build } from "./qualityscenes.js";
@@ -22,11 +23,10 @@ async function read(tex, bytes) {
   b.destroy();
   return out;
 }
-window.start = async ({ width = 1920, height = 1080, net, border, settings, network = true, scale = 1, weights = "http://127.0.0.1/weights" }) => {
+window.start = async ({ width = 1920, height = 1080, net, border, settings, network = true, scale = 1, kernels, weights = "http://127.0.0.1/weights" }) => {
   W = width;
   H = height;
-  let a = null; // the first request after launch can fail while the GPU process starts
-  for (let i = 0; i < 5 && !a; i++) { a = await navigator.gpu.requestAdapter({ powerPreference: "high-performance" }); if (!a) await new Promise((r) => setTimeout(r, 700)); }
+  const a = await gpuAdapter();
   ({ renderer, device } = await createNRRenderer({ device: await matrixDevice(a) }));
   device.addEventListener("uncapturederror", (e) => errors.push(e.error.message));
   renderer.shadowMap.enabled = true;
@@ -35,7 +35,7 @@ window.start = async ({ width = 1920, height = 1080, net, border, settings, netw
   scenes = build(renderer);
   gb = new GBuffer(renderer, W * scale, H * scale);
   pic = new Picture(renderer, W, H, scale);
-  if (network) nq = await NeuralQuality.create({ renderer, width: W, height: H, weights, net, border, settings, say: console.log });
+  if (network) nq = await NeuralQuality.create({ renderer, width: W, height: H, weights, net, border, kernels, settings, say: console.log });
   return errors;
 };
 async function frame(s, t, view, run = true) {
@@ -119,7 +119,8 @@ function still({ o, p }) {
     go += Math.abs(Y(o, k + 4) - Y(o, k)) + Math.abs(Y(o, k + W * 4) - Y(o, k));
     gp += Math.abs(Y(p, k + 4) - Y(p, k)) + Math.abs(Y(p, k + W * 4) - Y(p, k));
   }
-  let drift = 0, hue = 0, n = 0;
+  let drift = 0, hue = 0, n = 0, bo = 0, bp = 0;
+  for (let k = 0; k < W * H * 4; k += 4) { bo += Y(o, k); bp += Y(p, k); }
   for (let y = 0; y + 40 <= H; y += 40) for (let x = 0; x + 40 <= W; x += 40) {
     const d = [0, 0, 0];
     for (let j = 0; j < 40; j++) for (let i = 0; i < 40; i++) { const k = ((y + j) * W + x + i) * 4; for (let q = 0; q < 3; q++) d[q] += (o[k + q] - p[k + q]) / 1600; }
@@ -143,7 +144,7 @@ function still({ o, p }) {
     mottle += Math.sqrt(b.reduce((s, v) => s + (v - m) ** 2, 0) / 25);
     flat++;
   }
-  return { detail: go / gp, blockLight: drift / n, blockHue: hue / n, mottle: mottle / Math.max(1, flat), flat };
+  return { detail: go / gp, brightness: bo / bp, blockLight: drift / n, blockHue: hue / n, mottle: mottle / Math.max(1, flat), flat };
 }
 window.flicker = async ({ scene, look, frames = 16, lead = 6, step = 0.02, still: frozen = false, t0 = 0.3 }) => {
   const s = scenes[scene], rows = [], stats = [];

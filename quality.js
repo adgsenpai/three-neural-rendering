@@ -18,6 +18,7 @@ import {
 import { referenceWgslBackend } from "./upstream/packages/three-dlss-nr/src/reference-backend/index.ts";
 import { hotKernels } from "./hot.js";
 import { projections } from "./projections.js";
+import { turboKernels } from "./turbo.js";
 
 export const DEFAULTS = {
   structure: 1, // fine detail: contact shadow, relief, small highlights
@@ -278,22 +279,28 @@ const RESOLVE = /* wgsl */ `
   return vec4f(luma, g.z, count + 1., change); // brightness and depth are next frame's rejection test
 }`;
 
-// Average brightness of the frame, and how much the broad part would change it. One pixel, followed through time.
+// Exposure: the gain that gives the frame its average brightness back after the broad part. One pixel, smoothed in time.
 const METER = /* wgsl */ `
 @group(0) @binding(2) var picture: texture_2d<f32>;
 @group(0) @binding(3) var nrm: texture_2d<f32>;
 @group(0) @binding(4) var fitA: texture_2d<f32>;
 @group(0) @binding(5) var fitB: texture_2d<f32>;
 @group(0) @binding(6) var old: texture_2d<f32>;
+fn odds(x: f32) -> f32 { let c = clamp(x, .01, .99); return c / (1. - c); }
 @fragment fn fs(v: V) -> @location(0) vec4f {
-  var s = vec2f(0.);
-  for (var y = 0; y < 36; y++) { for (var x = 0; x < 64; x++) {
-    let uv = (vec2f(f32(x), f32(y)) + .5) / vec2f(64., 36.); let c = textureSampleLevel(picture, linearSampler, uv, 0.).rgb;
-    let d = textureSampleLevel(fitA, linearSampler, repad(uv), 0.).rgb * c + textureSampleLevel(fitB, linearSampler, repad(uv), 0.).rgb;
-    let l = dot(c, Y); s += vec2f(l, dot(d, Y) * smoothstep(0., .12, l)) * textureLoad(nrm, texel(uv, nrm), 0).w;
-  } }
-  s /= 2304.; if (P.reset < .5) { s = mix(s, textureLoad(old, vec2i(0), 0).xy, P.toneStability); }
-  return vec4f(s, 0., 1.);
+  var gain = 1.;
+  for (var i = 0; i < 4; i++) {
+    var s = vec3f(0.);
+    for (var y = 0; y < 27; y++) { for (var x = 0; x < 48; x++) {
+      let uv = (vec2f(f32(x), f32(y)) + .5) / vec2f(48., 27.); let c = textureSampleLevel(picture, linearSampler, uv, 0.).rgb;
+      let d = textureSampleLevel(fitA, linearSampler, repad(uv), 0.).rgb * c + textureSampleLevel(fitB, linearSampler, repad(uv), 0.).rgb;
+      let l = dot(c, Y); let t = clamp(l + P.tone * dot(d, Y) * smoothstep(0., .12, l), 0., 1.);
+      s += vec3f(l, t * gain / (1. + t * (gain - 1.)), 1.) * textureLoad(nrm, texel(uv, nrm), 0).w;
+    } }
+    gain = clamp(gain * odds(s.x / max(s.z, 1e-4)) / odds(s.y / max(s.z, 1e-4)), .25, 6.);
+  }
+  if (P.reset < .5) { gain = mix(gain, textureLoad(old, vec2i(0), 0).x, .8); }
+  return vec4f(gain, 0., 0., 1.);
 }`;
 
 // Structure scales the brightness of a pixel and leaves its hue alone, so black stays black. Tone adds the broad change.
@@ -312,10 +319,12 @@ const COMPOSE = /* wgsl */ `
   var c = src; let t = P.tone * k;
   if (t > 0.) {
     let d = textureSampleLevel(fitA, linearSampler, repad(v.uv), 0.).rgb * src + textureSampleLevel(fitB, linearSampler, repad(v.uv), 0.).rgb;
-    let y = dot(d, Y); c = clamp(c + (y + (d - y) * P.colour) * t * smoothstep(0., .12, dot(c, Y)), vec3f(0.), vec3f(1.));
-    // Give back the average brightness with a curve that keeps black and white in place.
-    let m = textureLoad(meter, vec2i(0), 0).xy; let gain = mix(1., clamp(m.x / max(m.x + P.tone * m.y, .01), .5, 3.), P.keepExposure * k);
-    c = c * gain / (1. + c * (gain - 1.));
+    let y = dot(d, Y); let l = dot(c, Y); let fade = t * smoothstep(0., .12, l);
+    // New brightness first, then a curve that gives back the average brightness and keeps black and white in place.
+    let lit = clamp(l + y * fade, 0., 1.); let gain = mix(1., textureLoad(meter, vec2i(0), 0).x, P.keepExposure * k);
+    let goal = lit * gain / (1. + lit * (gain - 1.));
+    // All channels scale alike, which keeps the hue. The network's own hue change comes on top, held back by P.colour.
+    c *= min(goal / max(l, 1e-4), 1. / max(max(c.r, max(c.g, c.b)), 1e-3)); c = clamp(c + (d - y) * P.colour * fade, vec3f(0.), vec3f(1.));
   }
   let y = dot(c, Y); let fine = textureLoad(change, p, 0).w;
   let step = clamp(fine * fine * fine / (fine * fine + P.quiet * P.quiet + 1e-9) * P.structure * k, -.5 * y, .6 * y);
@@ -336,7 +345,7 @@ export class NeuralQuality {
     net = [768, 512],
     border = 128,
     settings = {},
-    fast = true,
+    kernels = "turbo", // or "hot" or "reference": much slower, slightly fewer blotches
     say = () => {},
   }) {
     const inner = [net[0] - 2 * border, 0];
@@ -357,10 +366,11 @@ export class NeuralQuality {
       backendBuilder(referenceWgslBackend, await NRModel.load(weights)),
     );
     if (pass.state !== "ready") throw Error(pass.message);
-    if (fast)
+    if (kernels !== "reference")
       try {
         say("Compiling fast kernels");
-        (await hotKernels(pass.backend)).set(3);
+        if (kernels === "turbo") (await turboKernels(pass.backend)).set(7);
+        else (await hotKernels(pass.backend)).set(3);
         (await projections(pass.backend)).set(3);
       } catch (e) {
         console.warn("Reference kernels only:", e.message);

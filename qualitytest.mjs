@@ -31,7 +31,7 @@ try {
   await p.goto("http://127.0.0.1/");
   await p.waitForFunction(() => window.ready);
   const t0 = Date.now();
-  await p.evaluate((o) => window.start(o), { net, border, network: !arg.nonet, scale: Number(arg.scale ?? 1), width: Number(arg.width ?? 1920), height: Number(arg.height ?? 1080) });
+  await p.evaluate((o) => window.start(o), { net, border, network: !arg.nonet, scale: Number(arg.scale ?? 1), kernels: arg.kernels, width: Number(arg.width ?? 1920), height: Number(arg.height ?? 1080) });
   console.log("ready", ((Date.now() - t0) / 1000).toFixed(1), "s");
   if (job === "stills")
     for (const scene of scenes) for (const view of (arg.views ?? "0,1").split(",").map(Number)) {
@@ -50,7 +50,7 @@ try {
       const r = await p.evaluate((o) => window.flicker(o), { scene, look, frames: Number(arg.frames ?? 16), still: !!arg.still });
       table[`${["street", "room"][scene]}/${k}`] = r;
       const f = (x) => x.toFixed(3).padStart(8);
-      console.log(`${scene} ${k}`.padEnd(18), "out", f(r.output), "added", f(r.added), "p99", f(r.addedP99), "change", f(r.change), "ratio", f(r.added / (r.change || 1)), "detail", f(r.detail), "light", f(r.blockLight), "hue", f(r.blockHue), "mottle", f(r.mottle), "net ms", f(r.networkMs), "pass ms", f(r.passMs), "unmoved", f(r.pictureWithoutMotion));
+      console.log(`${scene} ${k}`.padEnd(18), "out", f(r.output), "added", f(r.added), "p99", f(r.addedP99), "change", f(r.change), "ratio", f(r.added / (r.change || 1)), "detail", f(r.detail), "bright", f(r.brightness), "light", f(r.blockLight), "hue", f(r.blockHue), "mottle", f(r.mottle), "net ms", f(r.networkMs), "pass ms", f(r.passMs), "unmoved", f(r.pictureWithoutMotion));
     }
     writeFileSync(`${out}/${arg.name ?? "flicker"}.json`, JSON.stringify({ net, border, still: !!arg.still, looks, table }, null, 1));
   }

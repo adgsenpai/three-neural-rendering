@@ -1,5 +1,6 @@
 import * as T from "three/webgpu";
 import { createNRRenderer } from "./upstream/packages/three-dlss-nr/src/index.ts";
+import { gpuAdapter } from "./adapter.js";
 import { matrixDevice } from "./projections.js";
 import { DEFAULTS, GBuffer, NeuralQuality, Picture } from "./quality.js";
 import { build } from "./qualityscenes.js";
@@ -7,9 +8,8 @@ const $ = (s) => document.querySelector(s), note = $("output"), canvas = $("canv
 window.bench = main().catch((e) => { note.textContent = e.message; throw e; });
 async function main() {
   const W = canvas.width, H = canvas.height;
-  let adapter = null, own;
-  for (let i = 0; i < 5 && !adapter; i++) { adapter = await navigator.gpu?.requestAdapter({ powerPreference: "high-performance" }); if (!adapter) await new Promise((r) => setTimeout(r, 500)); }
-  if (!adapter) throw Error("WebGPU is unavailable");
+  const adapter = await gpuAdapter();
+  let own;
   try { own = await matrixDevice(adapter); } catch (e) { console.warn(e.message); }
   const { renderer, device } = await createNRRenderer({ device: own, canvas: document.createElement("canvas") });
   renderer.shadowMap.enabled = true;
