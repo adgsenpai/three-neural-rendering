@@ -35,8 +35,10 @@ async function main() {
   const first = num("first", 0);
   if (!Number.isInteger(first) || first < 0 || first + scenes > 4)
     throw Error("Invalid scene range");
+  // Resolve the same kernel family during compilation and each mode switch.
+  const family = m => maskFor.has(m) ? "turbo" : m.replace(/-stream$/, "");
   const variants = modes.filter(m => m.startsWith("turbo"))
-    .map(m => m === "turbo-stream" || maskFor.has(m) ? "turbo" : m);
+    .map(family);
   for (const m of new Set(variants)) {
     if (m === "turbo-fused32") {
       turbos[m] = await turboKernels(backend, { fuse32: true });
@@ -67,9 +69,9 @@ async function main() {
   console.log("turbo ready", Math.round(performance.now() - t0), "ms", JSON.stringify(Object.values(turbos).map((t) => [t.bytes, t.pipelines])));
   const set = (m) => {
     m = String(m);
-    stream(m.endsWith("stream"));
+    stream(m.endsWith("-stream"));
     const mask = maskFor.get(m) ?? 7;
-    if (m === "turbo-stream" || maskFor.has(m)) m = "turbo";
+    m = family(m);
     for (const t of Object.values(turbos)) t.set(0);
     if (turbos[m]) { turbos[m].set(mask); edges.set(3); return; }
     const k = +m; if (hot) hot.set(0); if (k) (k & 8 ? kept : hot).set(k & 3); edges.set(k & 4 ? 3 : 0);

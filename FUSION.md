@@ -22,4 +22,4 @@ node speed.mjs --width 640 --height 384 --first 2 --scenes 1 --modes turbo,turbo
 node verify-expand.mjs
 ```
 
-The archives retain timings, RGB summaries and focused profile totals. Next, compare fused and unfused streaming across all four scenes at 512 × 320 and 640 × 384.
+The archives retain timings, RGB summaries and focused profile totals. See the [four-scene streaming comparison](STREAM-FUSION.md).

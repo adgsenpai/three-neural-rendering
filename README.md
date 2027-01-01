@@ -1,5 +1,7 @@
 # Three.js neural rendering lab
 
+[Streamed FP8 fusion across four scenes](STREAM-FUSION.md)
+
 [Fused FP8 expansion and contraction at 640 × 384](FUSION.md)
 
 [FP8 expansion tile comparison at 640 × 384](EXPAND.md)
