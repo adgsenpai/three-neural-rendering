@@ -154,13 +154,15 @@ fn aux(c:u32)->u32{let h=AUX/2u+c; return (model[h/2u]>>((h%2u)*16u))&65535u;}
  else if(i<total+AUXN){w[i/2u]=aux(i-total)|(aux(i-total+1u)<<16u);}
 }`;
 
-export function windowCode({ width, height, channels, sx, sy }) {
+export function windowCode({ width, height, channels, sx, sy, pad = false }) {
+  // Offset successive score rows by four extra 32-bit words during normalization.
+  const pitch = pad ? 72 : 64;
   return `${HEAD}${QUANT}
 @group(0) @binding(0) var<storage,read> qkv:array<vec4h>;
 @group(0) @binding(1) var<storage,read> scales:array<f32>;
 @group(0) @binding(2) var<storage,read> prior:array<f16>;
 @group(0) @binding(3) var<storage,read_write> y:array<u32>;
-var<workgroup> q:array<f16,2048>; var<workgroup> k:array<f16,2048>; var<workgroup> v:array<f16,2048>; var<workgroup> s:array<f16,4096>;
+var<workgroup> q:array<f16,2048>; var<workgroup> k:array<f16,2048>; var<workgroup> v:array<f16,2048>; var<workgroup> s:array<f16,${64 * pitch}>;
 fn tiled(t:u32)->u32{let x=t&7u; let y=t>>3u; return (y>>2u)*32u+(x>>2u)*16u+(y&3u)*4u+(x&3u);}
 @compute @workgroup_size(128) fn main(@builtin(workgroup_id) g:vec3u,@builtin(subgroup_id) warp:u32,@builtin(subgroup_invocation_id) inv:u32){
  let lane=warp*32u+inv; let window=g.y+g.z*65535u;
@@ -196,13 +198,13 @@ fn tiled(t:u32)->u32{let x=t&7u; let y=t>>3u; return (y>>2u)*32u+(x>>2u)*16u+(y&
    var c=subgroupMatrixLoad<A>(&prior,(g.x*64u+warp*16u)*64u+${j * 16}u,false,64u);
    c=subgroupMatrixMultiplyAccumulate(q0,subgroupMatrixLoad<R>(&k,${j * 512}u,true,32u),c);
    c=subgroupMatrixMultiplyAccumulate(q1,subgroupMatrixLoad<R>(&k,${j * 512 + 16}u,true,32u),c);
-   subgroupMatrixStore(&s,warp*1024u+${j * 16}u,c,false,64u);}`,
+   subgroupMatrixStore(&s,warp*${16 * pitch}u+${j * 16}u,c,false,${pitch}u);}`,
     )
     .join("\n")}
  }
  workgroupBarrier();
  { // Two lanes per query: even and odd keys.
-  let at=(lane/2u)*64u+lane%2u; var e:array<vec4h,8>;
+  let at=(lane/2u)*${pitch}u+lane%2u; var e:array<vec4h,8>;
   for(var i=0u;i<8u;i++){
    let p=at+i*8u; let h=vec4h(vec4f(vec4h(s[p],s[p+2u],s[p+4u],s[p+6u]))*0.044921875+1.30078125);
    let b=bitcast<vec2u>(clamp(h,vec4h(1.03125h),vec4h(1.5693359375h)));
@@ -217,7 +219,7 @@ fn tiled(t:u32)->u32{let x=t&7u; let y=t>>3u; return (y>>2u)*32u+(x>>2u)*16u+(y&
  {
   var c0=A(); var c1=A();
   for(var i=0u;i<4u;i++){
-   let m=subgroupMatrixLoad<L>(&s,warp*1024u+i*16u,false,64u);
+   let m=subgroupMatrixLoad<L>(&s,warp*${16 * pitch}u+i*16u,false,${pitch}u);
    c0=subgroupMatrixMultiplyAccumulate(m,subgroupMatrixLoad<R>(&v,i*512u,false,32u),c0);
    c1=subgroupMatrixMultiplyAccumulate(m,subgroupMatrixLoad<R>(&v,i*512u+16u,false,32u),c1);
   }
@@ -382,7 +384,7 @@ export function streamFrames(backend) {
 }
 
 const caches = new WeakMap();
-export async function turboKernels(backend, { fuse32 = false, splitOutput = false, tile = tiling, kinds = ["gemm_fp8", "window_attend", "vit_attend", "downsample", "upsample_residual", "post_blend"] } = {}) {
+export async function turboKernels(backend, { fuse32 = false, splitOutput = false, padScores = false, tile = tiling, kinds = ["gemm_fp8", "window_attend", "vit_attend", "downsample", "upsample_residual", "post_blend"] } = {}) {
   const net = backend.network, d = net.device;
   if (!caches.has(d)) caches.set(d, new Map());
   const cache = caches.get(d);
@@ -453,7 +455,8 @@ export async function turboKernels(backend, { fuse32 = false, splitOutput = fals
       }
       const [, heads, width, height, channels, sx, sy] = p;
       const prior = await derive(`prior/${id(b[3])}`, heads * 8192, PRIOR, undefined, b[3], heads * 8);
-      const pipeline = await compile(windowCode({ width, height, channels, sx, sy }));
+      const pad = padScores && channels === 32 && width === net.geometry.fullWidth && height === net.geometry.fullHeight;
+      const pipeline = await compile(windowCode({ width, height, channels, sx, sy, pad }));
       const windows = Math.ceil((width + sx) / 8) * Math.ceil((height + sy) / 8);
       return { item, kind: 2, pipeline, x: heads, y: Math.min(windows, 65535), z: Math.ceil(windows / 65535),
         bind: group(pipeline, [b[1], b[2], prior, b[6]]) };

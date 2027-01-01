@@ -52,8 +52,8 @@ async function main() {
   const variants = modes.filter(m => m.startsWith("turbo"))
     .map(family);
   for (const m of new Set(variants)) {
-    if (m === "turbo-fused32" || m === "turbo-fused32-split") {
-      turbos[m] = await turboKernels(backend, { fuse32: true, splitOutput: m.endsWith("-split") });
+    if (m === "turbo-fused32" || m === "turbo-fused32-split" || m === "turbo-fused32-pad") {
+      turbos[m] = await turboKernels(backend, { fuse32: true, splitOutput: m.endsWith("-split"), padScores: m.endsWith("-pad") });
       continue;
     }
     // Change only the ten non-residual K32 N128 FP8 expansions.

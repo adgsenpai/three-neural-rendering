@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
-const d = JSON.parse(readFileSync("results/split-640.json"));
-assert.deepEqual(d.modes, ["turbo-fused32-stream", "turbo-fused32-split-stream"]);
+const variant = process.argv[2] ?? "split";
+assert.ok(["split", "pad"].includes(variant));
+const d = JSON.parse(readFileSync(`results/${variant}-640.json`));
+assert.deepEqual(d.modes, ["turbo-fused32-stream", `turbo-fused32-${variant}-stream`]);
 assert.deepEqual([d.width,d.height,d.checks.length,d.results.length,d.profiles.length], [640,384,15,150,6]);
 const zero = {changed:0, max:0, mae:0};
 d.checks.forEach((c, frame) => {
