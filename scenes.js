@@ -80,5 +80,22 @@ export function setup() {
       for (const batch of batches) batch.visible = enabled;
     };
   }
-  return { scene, camera, pose, boxInstancing };
+  // Reuse WebGPU draw commands while retaining per-object world matrices.
+  function boxBundle() {
+    const group = groups[2], boxes = group.children.slice();
+    const bundle = new T.BundleGroup();
+    bundle.static = false;
+    for (const mesh of boxes) {
+      const copy = mesh.clone();
+      copy.frustumCulled = false;
+      bundle.add(copy);
+    }
+    bundle.visible = false;
+    group.add(bundle);
+    return enabled => {
+      for (const mesh of boxes) mesh.visible = !enabled;
+      bundle.visible = enabled;
+    };
+  }
+  return { scene, camera, pose, boxInstancing, boxBundle };
 }

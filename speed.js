@@ -20,7 +20,7 @@ async function main() {
   const errors = []; device.addEventListener("uncapturederror", (e) => errors.push(e.error.message));
   const check = () => { if (errors.length) throw Error(errors[0]); };
   document.body.append(renderer.domElement);
-  const { scene, camera, pose, boxInstancing } = setup(), model = await NRModel.load(location.origin + "/weights");
+  const { scene, camera, pose, boxInstancing, boxBundle } = setup(), model = await NRModel.load(location.origin + "/weights");
   renderer.setSize(width, height); camera.aspect = width / height; camera.updateProjectionMatrix();
   const pass = new DlssNrPass({ renderer, scene, camera, width, height, view: "on" });
   pass.setSettings({ intensity: 0.35 });
@@ -38,8 +38,11 @@ async function main() {
   if (!Number.isInteger(first) || first < 0 || first + scenes > 4)
     throw Error("Invalid scene range");
   // Resolve the same kernel family during compilation and each mode switch.
-  const batchMode = "turbo-fused32-boxes-stream";
-  const toggleBoxes = modes.includes(batchMode) ? boxInstancing() : null;
+  const bundled = modes.includes("turbo-fused32-bundle-stream");
+  if (bundled && modes.includes("turbo-fused32-boxes-stream"))
+    throw Error("Compare one batching method at a time");
+  const batchMode = bundled ? "turbo-fused32-bundle-stream" : "turbo-fused32-boxes-stream";
+  const toggleBoxes = modes.includes(batchMode) ? (bundled ? boxBundle() : boxInstancing()) : null;
   if (toggleBoxes) {
     if (first !== 2 || scenes !== 1) throw Error("Use --first 2 --scenes 1 for box batching");
     renderer.info.autoReset = false;
@@ -143,7 +146,7 @@ async function main() {
   const deferred = q.has("deferred");
   const inspect = q.has("inputs");
   if (inspect && (!toggleBoxes || !q.has("every") || width % 32 ||
-      modes.join() !== "turbo-fused32-stream,turbo-fused32-boxes-stream" ||
+      modes.join() !== "turbo-fused32-stream," + batchMode ||
       frames * width * height > 5000000))
     throw Error("Use paired boxes, --every 1 and aligned, bounded input capture");
   const phases = q.has("phases") || deferred;

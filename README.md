@@ -1,5 +1,7 @@
 # Three.js neural rendering lab
 
+[Render bundles and motion precision](BUNDLE.md)
+
 [History reset after a motion change](RESET.md)
 
 [Single-frame motion and temporal stability](PULSE.md)
