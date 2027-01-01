@@ -13,7 +13,9 @@
     "projections": "node experiment.mjs",
     "temporal": "node temporal.mjs",
     "hot": "node hotbench.mjs",
-    "motion": "node motion.mjs"
+    "motion": "node motion.mjs",
+    "retain": "node motion.mjs --retain",
+    "test:retain": "node verify-retain.mjs"
   },
   "dependencies": {
     "esbuild": "0.28.2",

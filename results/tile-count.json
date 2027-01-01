@@ -1,0 +1,26 @@
+[
+  {
+    "width": 320,
+    "height": 320,
+    "selected": 302,
+    "before": 6489636864,
+    "after": 2763194368,
+    "removedBarriers": 352480
+  },
+  {
+    "width": 512,
+    "height": 320,
+    "selected": 302,
+    "before": 8868855808,
+    "after": 3706454016,
+    "removedBarriers": 474304
+  },
+  {
+    "width": 1280,
+    "height": 720,
+    "selected": 302,
+    "before": 51806994432,
+    "after": 21260009472,
+    "removedBarriers": 2764320
+  }
+]

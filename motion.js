@@ -1,3 +1,4 @@
+import * as retain from "./retain.js";
 import { hotKernels } from "./hot.js";
 import * as T from "three/webgpu";
 import {
@@ -51,12 +52,15 @@ async function main() {
 
   const backend = pass.backend,
     net = backend.network;
+  const trial = new URLSearchParams(location.search).has("retain");
   const hot = await hotKernels(backend),
     edges = await projections(backend);
   console.log("compiled", JSON.stringify(hot.counts));
+  const candidate = trial ? await hotKernels(backend, retain) : null;
   const opt = {
     set(m) {
-      hot.set(m);
+      if (candidate) (m === 15 ? candidate : hot).set(3);
+      else hot.set(m);
       edges.set(m & 4 ? 3 : 0);
     },
   };
@@ -83,7 +87,8 @@ async function main() {
     const frames = [],
       checks = [],
       refs = new Map();
-    for (const mask of [0, 7]) {
+    const order = trial ? (id % 2 ? [15, 7] : [7, 15]) : [0, 7];
+    for (const mask of order) {
       opt.set(mask);
       pose(id, 0.15);
       await pass.render();
@@ -103,7 +108,7 @@ async function main() {
           });
         if ([0, 14, 29].includes(i)) {
           const pixels = await picture();
-          if (!mask) refs.set(i, pixels);
+          if (mask === order[0]) refs.set(i, pixels);
           else {
             let max = 0,
               total = 0,
@@ -126,5 +131,5 @@ async function main() {
   }
   target.dispose();
   pass.dispose();
-  return { setupMs, results, width, height };
+  return { setupMs, results, width, height, trial };
 }

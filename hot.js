@@ -97,7 +97,7 @@ export function windowCode() {
     s.replace(/^\s*packed_(scores|k)\[linear\] = .*;$/gm, "")
   );
 }
-export async function hotKernels(backend) {
+export async function hotKernels(backend, experiment = null) {
   const net = backend.network,
     d = net.device;
   if (
@@ -143,6 +143,7 @@ export async function hotKernels(backend) {
         LAYOUT_OUTPUT_COLUMN_OFFSET: 0,
         ...(variant.batched ? { LAYOUT_INPUT_MATRIX_CHANNELS: ic } : {}),
       };
+      variant.retain = experiment?.eligible(k, flags) ?? false;
       key = JSON.stringify(variant);
     } else {
       key = "attention";
@@ -155,11 +156,11 @@ export async function hotKernels(backend) {
         WINDOW_USE_RELATIVE_BIAS: p[7],
       };
     }
-    if (!modules.has(key))
-      modules.set(
-        key,
-        d.createShaderModule({ code: gemm ? gemmCode(variant) : windowCode() }),
-      );
+    if (!modules.has(key)) {
+      let code = gemm ? gemmCode(variant) : windowCode();
+      if (variant?.retain) code = experiment.retainAccumulator(code);
+      modules.set(key, d.createShaderModule({ code }));
+    }
     const id = key + JSON.stringify(constants);
     if (!cache.has(id))
       cache.set(

@@ -1,5 +1,7 @@
 # Three.js neural rendering lab
 
+[FP8 accumulator experiment and CPU trace](ACCUMULATOR.md)
+
 [Latest FP8 and window attention benchmarks](ACCELERATION.md)
 
 [Full network subgroup benchmarks and numerical checks](PROJECTIONS.md)
