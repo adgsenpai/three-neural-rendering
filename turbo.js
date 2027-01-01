@@ -7,6 +7,14 @@ import { SHADERS } from "./upstream/packages/three-dlss-nr/vendor/opendlss-nr/sh
 const HEAD = `enable f16; enable subgroups; enable chromium_experimental_subgroup_matrix;
 alias L=subgroup_matrix_left<f16,16,16>; alias R=subgroup_matrix_right<f16,16,16>; alias A=subgroup_matrix_result<f16,16,16>;
 `;
+// FP8 codes as FP16 bits, value * 2^-8.
+const UNPACK = `
+fn unpack(v:u32)->vec4h{
+ let e=bitcast<vec2h>(((v&0x007f007fu)<<7u)|((v&0x00800080u)<<8u));
+ let u=v>>8u;
+ let d=bitcast<vec2h>(((u&0x007f007fu)<<7u)|((u&0x00800080u)<<8u));
+ return vec4h(e.x,d.x,e.y,d.y);
+}`;
 const QUANT = `
 fn e4(v:vec4f)->u32{
  let m=min(abs(v),vec4f(448.0)); let b=bitcast<vec4u>(m);
@@ -25,12 +33,14 @@ const range = (n) => Array.from({ length: n }, (_, i) => i);
 // inCh, outCh, partition. Tuning: R x C outputs per workgroup, r x c blocks of 16 per subgroup.
 export function gemmCode(o) {
   const { K, N, rows, outCh, inCh, R, C, r, c } = o;
-  const warps = (R / 16 / r) * (C / 16 / c),
+  // A partitioned sum is a set of independent spans of K: one subgroup per span, added at the end in order.
+  const parts = o.partition ? K / o.partition : 1, span = K / parts;
+  const warps = (R / 16 / r) * (C / 16 / c) * parts,
     lanes = warps * 32,
     across = C / 16 / c;
-  const chunk = Math.min(K, o.wide ? K : 8192 / R, o.partition || K),
+  const chunk = Math.min(span, 8192 / R / parts),
     words = (R * chunk) / 4;
-  const direct = o.output === "half" && !o.residual && !o.partition,
+  const direct = o.output === "half" && !o.residual && parts === 1,
     each = (f) =>
       range(r)
         .flatMap((i) => range(c).map((j) => f(i, j)))
@@ -40,25 +50,20 @@ export function gemmCode(o) {
     o.residual === "e4"
       ? `unpack(skip[at/4u])*256.0h`
       : `vec4h(bitcast<vec2h>(skip[at/2u]),bitcast<vec2h>(skip[at/2u+1u]))`;
-  return `${HEAD}${QUANT}
-@group(0) @binding(0) var<storage,read> x:array<${o.wide ? "f16" : "u32"}>;
+  return `${HEAD}${QUANT}${UNPACK}
+@group(0) @binding(0) var<storage,read> x:array<u32>;
 @group(0) @binding(1) var<storage,read> w:array<f16>;
 @group(0) @binding(2) var<storage,read_write> y:array<${o.output === "half" ? "f16" : "u32"}>;
 ${o.residual ? "@group(0) @binding(3) var<storage,read> skip:array<u32>;" : ""}
 ${o.silu ? "@group(0) @binding(5) var<storage,read> table:array<u32>;\nfn look(h:u32)->u32{return (table[h>>2u]>>((h&3u)*8u))&255u;}" : ""}
 ${o.output === "dual" ? "@group(0) @binding(4) var<storage,read_write> raw:array<u32>;" : ""}
-${o.wide ? "" : `var<workgroup> a:array<f16,${R * chunk}>;`}
-${direct ? "" : `var<workgroup> t:array<f16,${R * C}>;`}
-fn unpack(v:u32)->vec4h{
- let e=bitcast<vec2h>(((v&0x007f007fu)<<7u)|((v&0x00800080u)<<8u));
- let u=v>>8u;
- let d=bitcast<vec2h>(((u&0x007f007fu)<<7u)|((u&0x00800080u)<<8u));
- return vec4h(e.x,d.x,e.y,d.y);
-}
+var<workgroup> a:array<f16,${R * chunk * parts}>;
+${direct ? "" : `var<workgroup> t:array<f16,${R * C * parts}>;`}
 @compute @workgroup_size(${lanes}) fn main(@builtin(workgroup_id) g:vec3u,@builtin(local_invocation_index) lane:u32,@builtin(subgroup_id) warp:u32){
  let batch=g.x/${N / C}u; let col=(g.x%${N / C}u)*${C}u; let row=(g.y+g.z*65535u)*${R}u;
  let begin=${o.broadcast ? "0u" : `batch*${K}u`};
- let rb=(warp/${across}u)*${16 * r}u; let cb=(warp%${across}u)*${16 * c}u;
+ let part=warp%${parts}u; let spot=warp/${parts}u;
+ let rb=(spot/${across}u)*${16 * r}u; let cb=(spot%${across}u)*${16 * c}u;
  let wb=batch*${K * N}u+(col+cb)*${K}u;
  ${
    o.residual
@@ -71,47 +76,29 @@ fn unpack(v:u32)->vec4h{
      : ""
  }
  ${each((i, j) => `var s${i}${j}=A();`)}
- ${o.partition ? `var sum:array<vec4h,${(R * C) / 4 / lanes}>;` : ""}
- for(var base=0u;base<${K}u;base+=${chunk}u){
-  ${
-    o.wide
-      ? o.residual
-        ? "if(base==0u){workgroupBarrier();}"
-        : ""
-      : `${chunk < K ? "if(base>0u){workgroupBarrier();}" : ""}
-  for(var i=lane;i<${words}u;i+=${lanes}u){
-   let v=unpack(x[((row+i/${chunk / 4}u)*${inCh}u+begin+base)/4u+i%${chunk / 4}u]);
+ for(var base=0u;base<${span}u;base+=${chunk}u){
+  ${chunk < span ? "if(base>0u){workgroupBarrier();}" : ""}
+  for(var i=lane;i<${words * parts}u;i+=${lanes}u){
+   let j=i%${words}u; let first=(i/${words}u)*${span}u+base;
+   let v=unpack(x[((row+j/${chunk / 4}u)*${inCh}u+begin+first)/4u+j%${chunk / 4}u]);
    let p=i*4u; a[p]=v.x; a[p+1u]=v.y; a[p+2u]=v.z; a[p+3u]=v.w;
   }
-  workgroupBarrier();`
-  }
-  ${o.residual ? `if(base==0u){${each((i, j) => `s${i}${j}=subgroupMatrixLoad<A>(&t,${at(i, j)},false,${C}u);`)}}` : ""}
+  workgroupBarrier();
+  ${o.residual ? `if(base==0u&&part==0u){${each((i, j) => `s${i}${j}=subgroupMatrixLoad<A>(&t,${at(i, j)},false,${C}u);`)}}` : ""}
   for(var k=0u;k<${chunk}u;k+=16u){
    ${range(r)
      .map(
        (i) =>
-         o.wide
-           ? `let a${i}=subgroupMatrixLoad<L>(&x,(row+rb+${i * 16}u)*${inCh}u+begin+base+k,false,${inCh}u);`
-           : `let a${i}=subgroupMatrixLoad<L>(&a,(rb+${i * 16}u)*${chunk}u+k,false,${chunk}u);`,
+         `let a${i}=subgroupMatrixLoad<L>(&a,part*${R * chunk}u+(rb+${i * 16}u)*${chunk}u+k,false,${chunk}u);`,
      )
      .join("\n")}
    ${range(c)
      .map(
        (j) =>
-         `let b${j}=subgroupMatrixLoad<R>(&w,wb+${j * 16 * K}u+(base+k)*16u,false,16u);`,
+         `let b${j}=subgroupMatrixLoad<R>(&w,wb+${j * 16 * K}u+(part*${span}u+base+k)*16u,false,16u);`,
      )
      .join("\n")}
    ${each((i, j) => `s${i}${j}=subgroupMatrixMultiplyAccumulate(a${i},b${j},s${i}${j});`)}
-  }
-  ${
-    o.partition
-      ? `if((base+${chunk}u)%${o.partition}u==0u){
-   workgroupBarrier();
-   ${each((i, j) => `subgroupMatrixStore(&t,${at(i, j)},s${i}${j},false,${C}u); s${i}${j}=A();`)}
-   workgroupBarrier();
-   for(var i=lane;i<${(R * C) / 4}u;i+=${lanes}u){let p=i*4u; sum[i/${lanes}u]+=vec4h(t[p],t[p+1u],t[p+2u],t[p+3u]);}
-  }`
-      : ""
   }
  }
  ${
@@ -120,17 +107,14 @@ fn unpack(v:u32)->vec4h{
          (i, j) =>
            `subgroupMatrixStore(&y,(row+rb+${i * 16}u)*${outCh}u+batch*${N}u+col+cb+${j * 16}u,s${i}${j},false,${outCh}u);`,
        )
-     : `${
-         o.partition
-           ? ""
-           : `workgroupBarrier();
- ${each((i, j) => `subgroupMatrixStore(&t,${at(i, j)},s${i}${j},false,${C}u);`)}
- workgroupBarrier();`
-       }
+     : `workgroupBarrier();
+ ${each((i, j) => `subgroupMatrixStore(&t,part*${R * C}u+${at(i, j)},s${i}${j},false,${C}u);`)}
+ workgroupBarrier();
  for(var i=lane;i<${(R * C) / 4}u;i+=${lanes}u){
   let rr=row+i/${C / 4}u; if(rr>=${rows}u){continue;}
   let at=rr*${outCh}u+batch*${N}u+col+(i%${C / 4}u)*4u; let p=i*4u;
-  let h=${o.partition ? `sum[i/${lanes}u]` : "vec4h(t[p],t[p+1u],t[p+2u],t[p+3u])"};
+  var h=vec4h(t[p],t[p+1u],t[p+2u],t[p+3u]);
+  ${parts > 1 ? `for(var q=1u;q<${parts}u;q++){let z=p+q*${R * C}u; h=h+vec4h(t[z],t[z+1u],t[z+2u],t[z+3u]);}` : ""}
   ${
     o.output === "half"
       ? "y[at]=h.x; y[at+1u]=h.y; y[at+2u]=h.z; y[at+3u]=h.w;"
@@ -237,7 +221,6 @@ fn tiled(t:u32)->u32{let x=t&7u; let y=t>>3u; return (y>>2u)*32u+(x>>2u)*16u+(y&
    c0=subgroupMatrixMultiplyAccumulate(m,subgroupMatrixLoad<R>(&v,i*512u,false,32u),c0);
    c1=subgroupMatrixMultiplyAccumulate(m,subgroupMatrixLoad<R>(&v,i*512u+16u,false,32u),c1);
   }
-  workgroupBarrier();
   subgroupMatrixStore(&q,warp*512u,c0,false,32u); subgroupMatrixStore(&q,warp*512u+16u,c1,false,32u);
  }
  workgroupBarrier();
@@ -324,6 +307,27 @@ fn expo(h:vec4h)->vec4h{
  for(var i=0u;i<4u;i++){let p=(lane/2u)*32u+half+i*4u; y[token*${channels / 4}u+g.x*8u+half/4u+i]=e4(vec4f(vec4h(vec4f(vec4h(q[p],q[p+1u],q[p+2u],q[p+3u]))*reciprocal)));}
 }`;
 }
+// The pooling and merge steps in native FP16. Same bytes as the reference, which emulates halves with integers.
+export function opCode(name, { count, channels: ch, iw, ih, ow, auxA, auxB, dual }) {
+  const publish = `y[i]=e4(vec4f(v));${dual ? " raw[i]=v;" : ""}`;
+  const near = `let at=(((pixel/${ow}u)>>1u)*${iw}u+((pixel%${ow}u)>>1u))*${ch / 4}u+c;`;
+  const body = {
+    downsample: `let sx=(pixel%${ow}u)*2u; let sy=(pixel/${ow}u)*2u; var v=vec4h(0);
+ if(sx+1u<${iw}u&&sy+1u<${ih}u){let p=(sy*${iw}u+sx)*${ch / 4}u+c; let d=${(iw * ch) / 4}u;
+ v=((a[p]+a[p+${ch / 4}u])+(a[p+d]+a[p+d+${ch / 4}u]))*0.25h;}`,
+    upsample_residual: `${near} let v=vec4h(vec4f(a[at])+vec4f(unpack(b[i])*256.0h)*vec4f(aux[c+${auxA / 4}u]));`,
+    post_blend: `${near} let u=vec4h(vec4f(unpack(a[at])*256.0h)*vec4f(aux[c+${auxA / 4}u])); let v=vec4h(vec4f(u)+vec4f(unpack(b[i])*256.0h)*vec4f(aux[c+${auxB / 4}u]));`,
+  }[name];
+  return `enable f16;${QUANT}${UNPACK}
+@group(0) @binding(0) var<storage,read> a:array<${name === "post_blend" ? "u32" : "vec4h"}>;
+${name === "downsample" ? "" : "@group(0) @binding(1) var<storage,read> b:array<u32>; @group(0) @binding(2) var<storage,read> aux:array<vec4h>;"}
+@group(0) @binding(3) var<storage,read_write> y:array<u32>;
+${dual ? "@group(0) @binding(4) var<storage,read_write> raw:array<vec4h>;" : ""}
+@compute @workgroup_size(64) fn main(@builtin(global_invocation_id) id:vec3u){
+ let i=id.y*4194240u+id.x; if(i>=${count / 4}u){return;}
+ let pixel=i/${ch / 4}u; let c=i%${ch / 4}u; ${body} ${publish}
+}`;
+}
 const PRIOR = `enable f16;
 @group(0) @binding(0) var<storage,read> model:array<vec2h>;
 @group(0) @binding(1) var<storage,read_write> w:array<vec2h>;
@@ -333,6 +337,7 @@ fn natural(t:u32)->u32{let b=t>>4u; let i=t&15u; return ((b>>1u)*4u+(i>>2u))*8u+
  let i=id.x*2u; w[id.x]=model[(i/64u*64u+natural(i%64u))/2u];
 }`;
 
+// Do not let the matrix unit read activations directly from storage: see "What failed" in SPEED.md.
 const PARTITION = [
   [8192, 1024],
   [16384, 512],
@@ -356,13 +361,28 @@ export function tiling({ N, residual, partition, rows }) {
   if (N % 64) return t(32, 32, 2, 1);
   if (N === 64) return residual ? t(32, 64, 2, 1) : t(16, 64, 1, 1);
   if (N % 128) return t(32, 64, 2, 2);
-  if (residual) return partition || rows < 200 ? t(16, 64, 1, 1) : t(16, 128, 1, 2);
+  if (partition && residual) return t(16, 64, 1, 2);
+  if (residual) return rows < 200 ? t(16, 64, 1, 1) : t(16, 128, 1, 2);
   if (N >= 768) return t(16, 128, 1, 4);
   return N === 256 || N === 512 ? t(16, 128, 1, 2) : t(32, 128, 2, 2);
 }
 
+// The pinned backend waits for the GPU twice in the middle of every frame, for its timings. This submits and goes on.
+export function streamFrames(backend) {
+  const run = backend.run.bind(backend), net = backend.network;
+  let on = false;
+  backend.run = async (options = {}) => {
+    if (!on || !net.validated || options.until !== undefined) return run(options);
+    const encoder = net.device.createCommandEncoder({ label: "nr frame" });
+    net.recorder.encode(encoder);
+    net.device.queue.submit([encoder.finish()]);
+    return { method: "submitted", gpuMilliseconds: null, wallMilliseconds: 0 };
+  };
+  return (value) => { on = value; };
+}
+
 const caches = new WeakMap();
-export async function turboKernels(backend, { tile = tiling, kinds = ["gemm_fp8", "window_attend", "vit_attend"] } = {}) {
+export async function turboKernels(backend, { tile = tiling, kinds = ["gemm_fp8", "window_attend", "vit_attend", "downsample", "upsample_residual", "post_blend"] } = {}) {
   const net = backend.network, d = net.device;
   if (!caches.has(d)) caches.set(d, new Map());
   const cache = caches.get(d);
@@ -398,8 +418,6 @@ export async function turboKernels(backend, { tile = tiling, kinds = ["gemm_fp8"
     d.queue.submit([encoder.finish()]);
     return buffer;
   };
-  const probes = (net.turboProbes ??= new Map());
-  const wideProbe = (b) => probes.get(b) ?? (probes.set(b, d.createBuffer({ size: b.size * 2, usage: GPUBufferUsage.STORAGE })), probes.get(b));
   const items = (await Promise.all(
     net.recorder.passes.filter((i) => kinds.includes(i.entryPoint)).map(async (item) => {
       let b = item.buffers; const p = net.recorder.params[item.index];
@@ -412,9 +430,15 @@ export async function turboKernels(backend, { tile = tiling, kinds = ["gemm_fp8"
           { K: o.K, N: o.N, BATCHES: o.batches, OFFSET: o.offset, AUX: o.aux, AUXN: auxN, CH: o.ch }, b[1], Math.ceil(size / 1024));
         const { offset, aux, ch, ...shape } = o;
         const pipeline = await compile(gemmCode(shape)), tiles = Math.ceil(o.rows / o.R);
-        if (o.wide) b = { ...b, 0: wideProbe(b[0]) };
         return { item, kind: 1, pipeline, x: (o.N / o.C) * o.batches, y: Math.min(tiles, 65535), z: Math.ceil(tiles / 65535),
           bind: group(pipeline, [b[0], weights, b[2], b[3], b[7], o.silu && !o.math ? b[5] : null]) };
+      }
+      if (["downsample", "upsample_residual", "post_blend"].includes(item.entryPoint)) {
+        const [count, channels, iw, ih, ow, , auxA, auxB] = p, dual = !!b[7], down = item.entryPoint === "downsample";
+        const pipeline = await compile(opCode(item.entryPoint, { count, channels, iw, ih, ow, auxA, auxB, dual }));
+        const n = Math.ceil(count / 256);
+        return { item, kind: 4, pipeline, x: Math.min(n, 65535), y: Math.ceil(n / 65535), z: 1,
+          bind: group(pipeline, [item.entryPoint === "post_blend" ? b[3] : b[2], down ? null : b[4], down ? null : b[8], b[6], dual ? b[7] : null]) };
       }
       if (item.entryPoint === "vit_attend") {
         // The quantised copy of QKV is no longer needed: its pass is skipped and this one reads the raw halves.

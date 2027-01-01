@@ -6,7 +6,7 @@ import { gpuAdapter } from "./adapter.js";
 import { matrixDevice, projections } from "./projections.js";
 import { hotKernels } from "./hot.js";
 import * as retain from "./retain.js";
-import { tiling, turboKernels } from "./turbo.js";
+import { streamFrames, turboKernels } from "./turbo.js";
 import { setup } from "./scenes.js";
 window.bench = main();
 async function main() {
@@ -28,20 +28,22 @@ async function main() {
   const hot = needs((m) => +m) ? await hotKernels(backend) : null;
   const kept = needs((m) => +m & 8) ? await hotKernels(backend, retain) : null;
   const t0 = performance.now();
-  const turbos = {};
-  for (const m of modes.filter((m) => m.startsWith("turbo"))) {
+  const turbos = {}, stream = streamFrames(backend);
+  for (const m of modes.filter((m) => m.startsWith("turbo") && m !== "turbo-stream")) {
     // turbo-RxC-rxc fixes the tiles, for tuning.
-    const t = m.match(/^turbo-(\d+)x(\d+)-(\d)x(\d)(w?)/);
+    const t = m.match(/^turbo-(\d+)x(\d+)-(\d)x(\d)/);
     turbos[m] = await turboKernels(backend, t ? { tile: (o) => {
-      const [R, C, r, c] = t.slice(1).map(Number), wide = !!t[5];
-      return o.N % C ? { R: 32, C: 32, r: 1, c: 1, wide } : { R, C, r, c, wide };
-    } } : m === "turbo-math" ? { tile: (o) => ({ ...tiling(o), math: true }) } : {});
+      const [R, C, r, c] = t.slice(1).map(Number);
+      return o.N % C ? { R: 32, C: 32, r: 1, c: 1 } : { R, C, r, c };
+    } } : {});
   }
   check();
   console.log("turbo ready", Math.round(performance.now() - t0), "ms", JSON.stringify(Object.values(turbos).map((t) => [t.bytes, t.pipelines])));
   const set = (m) => {
+    m = String(m);
+    stream(m.endsWith("stream")); if (m === "turbo-stream") m = "turbo";
     for (const t of Object.values(turbos)) t.set(0);
-    if (turbos[m]) { turbos[m].set(m.endsWith("novit") ? 3 : 7); edges.set(3); return; }
+    if (turbos[m]) { turbos[m].set(7); edges.set(3); return; }
     const k = +m; if (hot) hot.set(0); if (k) (k & 8 ? kept : hot).set(k & 3); edges.set(k & 4 ? 3 : 0);
   };
   const target = new T.RenderTarget(width, height, { depthBuffer: false });
@@ -57,6 +59,43 @@ async function main() {
     }
     return { mae: total / (width * height * 3), max, changed, over8: big };
   }
+  // Repeat the same sequence and require the same bytes each time.
+  const repeats = { frames: 0, odd: [] };
+  for (let round = 0; round < num("repeat", 0); round++) for (const mode of modes) for (let id = 0; id < scenes; id++) {
+    set(mode); pose(id, 0.15); await pass.render(); pass.resetHistory(); pass.frameIndex = 0;
+    for (let i = 0; i < frames; i++) {
+      pose(id, 0.25 + i * 0.02); await pass.render();
+      const shot = await picture(), key = mode.replace("-stream", "") + id + "/" + i;
+      if (!repeats[key]) repeats[key] = shot;
+      else { repeats.frames++; const c = compare(shot, repeats[key]); if (c.changed) repeats.odd.push({ round, mode, id, i, ...c }); }
+    }
+  }
+  check();
+  // Fixed input, every prefix of the network, several sweeps: which dispatch stops repeating itself?
+  const sweeps = [];
+  if (q.has("sweep")) {
+    set(modes[0]); pose(0, 0.25); await pass.render(); const t = turbos[modes[0]], rec = net.recorder, first = new Map();
+    const read = async (b) => {
+      const stage = device.createBuffer({ size: b.size, usage: 9 }), e = device.createCommandEncoder();
+      e.copyBufferToBuffer(b, 0, stage, 0, b.size); device.queue.submit([e.finish()]);
+      await stage.mapAsync(1); const v = new Uint32Array(stage.getMappedRange().slice(0)); stage.destroy(); return v;
+    };
+    const hash = (v) => { let h = 0; for (let i = 0; i < v.length; i++) h = (Math.imul(h, 31) + v[i]) | 0; return h; };
+    const weights = new Map(); for (const x of t.items) if (x.w) weights.set(x, hash(await read(x.w)));
+    for (let n = 0; n < num("sweep", 4); n++) {
+      const odd = [];
+      for (const x of t.items) {
+                const out = x.item.buffers[x.kind === 1 ? 2 : 6], at = rec.passes.indexOf(x.item);
+        await backend.run({ until: at + 1 });
+        const v = await read(out);
+        if (!first.has(at)) first.set(at, v); else {
+          const f = first.get(at); let diff = 0, lo = -1, hi = 0; for (let i = 0; i < v.length; i++) if (v[i] !== f[i]) { diff++; if (lo < 0) lo = i; hi = i; }
+          if (diff) odd.push([at, x.item.label, diff, lo, hi, v.length, x.w ? (hash(await read(x.w)) === weights.get(x) ? "w same" : "W CHANGED") : ""]);
+        }
+      }
+      sweeps.push({ n, t: Math.round(performance.now()), count: odd.length, odd: odd.slice(0, 4), w: odd.filter((o) => o[6] === "W CHANGED").map((o) => o[1]) }); console.log("sweep", JSON.stringify(sweeps.at(-1)));
+    }
+  }
   const results = [], checks = [];
   for (let id = 0; id < scenes; id++) {
     const shots = {};
@@ -67,12 +106,12 @@ async function main() {
         const start = performance.now(), stats = await pass.render();
         await device.queue.onSubmittedWorkDone();
         if (i >= 0) results.push({ id, block: b, mode, i, wall: performance.now() - start, gpu: stats.network.gpuMilliseconds });
-        if (b === 0 && (i === 0 || i === frames - 1)) (shots[mode] ??= []).push(await picture());
+        if (b === 0 && i >= 0 && (q.has("every") || i === 0 || i === frames - 1)) (shots[mode] ??= []).push(await picture());
       }
     }
     check();
-    for (const mode of modes) for (const ref of modes) if (ref !== mode && modes.indexOf(ref) < modes.indexOf(mode))
-      shots[mode].forEach((s, n) => checks.push({ id, mode, ref, frame: n ? frames - 1 : 0, ...compare(s, shots[ref][n]) }));
+    if (blocks) for (const mode of modes) for (const ref of modes) if (ref !== mode && modes.indexOf(ref) < modes.indexOf(mode))
+      shots[mode].forEach((s, n) => checks.push({ id, mode, ref, frame: q.has("every") ? n : n ? frames - 1 : 0, ...compare(s, shots[ref][n]) }));
   }
   // The same features again and again: network time alone, modes alternating.
   const replay = [];
@@ -91,14 +130,15 @@ async function main() {
       await stage.mapAsync(1); const out = stage.getMappedRange().slice(0); stage.destroy(); return out;
     };
     for (const x of turbos.turbo.items) {
-      const p = rec.params[x.item.index], window = x.kind !== 1, out = x.item.buffers[window ? 6 : 2];
-      const key = x.item.entryPoint + (window ? [p[4], p[5], p[6]] : [p[1], p[2], p[5], p[11]]);
+            const p = rec.params[x.item.index], window = x.kind !== 1, op = ["downsample", "upsample_residual", "post_blend"].includes(x.item.entryPoint), out = x.item.buffers[window ? 6 : 2];
+      const key = x.item.entryPoint + (op ? [p[1]] : window ? [p[4], p[5], p[6]] : [p[1], p[2], p[5], p[11]]);
       if (seen.has(key)) continue; seen.add(key);
       set(0); await backend.run({ until: rec.passes.indexOf(x.item) + 1 });
       const bytes = window || p[5] & 32, view = (b) => (bytes ? Uint8Array.from(new Uint8Array(b)) : new Uint16Array(b)), f = bytes ? e4 : half;
-      const rows = p[0], want = view(await read(out)), count = rows * (window ? (x.kind === 4 ? p[2] : p[4]) : p[8]), row = { name: key, label: x.item.label };
+      const rows = p[0], want = view(await read(out)), count = op ? rows : rows * (window ? (x.kind === 4 ? p[2] : p[4]) : p[8]), row = { name: key, label: x.item.label };
       for (const [name, t] of tests) {
-        t.set(7); if (rec.passes.length) { const e = device.createCommandEncoder(), c = e.beginComputePass(), i = x.item;
+        if (op && name === "7") continue;
+        t.set(7); { const e = device.createCommandEncoder(), c = e.beginComputePass(), i = x.item;
           c.setPipeline(i.pipeline); i.bindGroup.turbo ? c.setBindGroup(0, i.bindGroup) : c.setBindGroup(0, i.bindGroup, [i.index * 256]);
           c.dispatchWorkgroups(i.x, i.y, i.z); c.end(); device.queue.submit([e.finish()]); }
         const got = view(await read(out)); t.set(0);
@@ -127,7 +167,7 @@ async function main() {
       const sum = {};
       rec.passes.forEach((item, i) => {
         const p = rec.params[item.index], ms = Number(s[i * 2 + 1] - s[i * 2]) / 1e6;
-        const keys = [item.entryPoint]; if (item.entryPoint === "gemm_fp8") keys.push(`K${p[1]} N${p[2]} b${p[11]} ${item.buffers[7] ? "dual" : p[5] & 32 ? "e4" : "half"}${p[5] & 2 ? " skip" : ""}`);
+        const keys = [item.entryPoint]; if (item.entryPoint === "window_attend") keys.push(`w ${p[2]}x${p[3]} c${p[4]}`); if (item.entryPoint === "gemm_fp8") keys.push(`K${p[1]} N${p[2]} b${p[11]} ${item.buffers[7] ? "dual" : p[5] & 32 ? "e4" : "half"}${p[5] & 2 ? " skip" : ""}`);
         for (const k of keys) { (sum[k] ??= [0, 0])[0] += ms; sum[k][1]++; }
       });
       profiles.push({ mode, sum });
@@ -135,5 +175,5 @@ async function main() {
     rec.profiling = false;
   }
   check();
-  return { width, height, modes, results, checks, replay, kernels, profiles, info: { arch: device.adapterInfo.architecture, full: [net.geometry.fullWidth, net.geometry.fullHeight] } };
+  return { width, height, modes, results, checks, replay, kernels, repeats: { frames: repeats.frames, odd: repeats.odd }, profiles, info: { arch: device.adapterInfo.architecture, full: [net.geometry.fullWidth, net.geometry.fullHeight] } };
 }
