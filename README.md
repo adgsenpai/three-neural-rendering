@@ -1,5 +1,7 @@
 # Three.js neural rendering lab
 
+[Quarter-resolution attention at 640 × 384](PADQUARTER.md)
+
 [Half-resolution attention at 640 × 384](PADHALF.md)
 
 [Padded window attention at 640 × 384](PAD.md)

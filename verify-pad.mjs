@@ -22,9 +22,18 @@ for (const pitch of [64, 72]) {
       assert.ok(code.includes(`subgroupMatrixStore(&s,warp*${16*pitch}u+${j}u,c,false,${pitch}u)`));
   }
 }
-// Half-resolution padding must leave lower levels and other channel counts alone.
+// Toggle each resolution independently and reject wrong channel counts.
 for (const [fullWidth, fullHeight] of [[640,384], [512,320]]) {
   const geometry = { fullWidth, fullHeight };
+  for (const quarter of [false, true]) {
+    const check = (w,h,c) => padWindow(geometry, w,h,c,true,true,quarter);
+    assert.equal(check(fullWidth/4,fullHeight/4,64), quarter);
+    assert.equal(check(fullWidth/4,fullHeight/4,32), false);
+    assert.equal(check(fullWidth/4,fullHeight/2,64), false);
+    assert.equal(check(fullWidth/8,fullHeight/8,128), false);
+    assert.equal(check(fullWidth/2,fullHeight/2,32), true);
+    assert.equal(check(fullWidth,fullHeight,32), true);
+  }
   for (const full of [false,true]) for (const half of [false,true]) {
     const check = (w,h,c) => padWindow(geometry, w,h,c,full,half);
     assert.equal(check(fullWidth,fullHeight,32), full);
@@ -34,5 +43,5 @@ for (const [fullWidth, fullHeight] of [[640,384], [512,320]]) {
     assert.equal(check(fullWidth/4,fullHeight/4,32), false);
   }
 }
-for (const variant of ["pad", "padhalf"])
+for (const variant of ["pad", "padhalf", "padquarter"])
   execFileSync(process.execPath, ["verify-split.mjs", variant], {stdio:"inherit"});
