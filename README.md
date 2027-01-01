@@ -1,5 +1,7 @@
 # Three.js neural rendering lab
 
+[Fused FP8 output storage at 640 × 384](SPLIT.md)
+
 [Render bundles and motion precision](BUNDLE.md)
 
 [History reset after a motion change](RESET.md)
