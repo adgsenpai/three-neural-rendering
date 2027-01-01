@@ -126,7 +126,14 @@ async function main() {
       sweeps.push({ n, t: Math.round(performance.now()), count: odd.length, odd: odd.slice(0, 4), w: odd.filter((o) => o[6] === "W CHANGED").map((o) => o[1]) }); console.log("sweep", JSON.stringify(sweeps.at(-1)));
     }
   }
-  const phases = q.has("phases");
+  // Reserve one query pair per measured frame. Resolve only after the last scene.
+  const deferred = q.has("deferred");
+  const phases = q.has("phases") || deferred;
+  const count = 2 * frames * blocks * scenes * modes.length;
+  if (deferred && (count < 2 || count > 4096 || !Number.isInteger(count) ||
+      !modes.every(m => m.startsWith("turbo") && m.endsWith("-stream"))))
+    throw Error("Deferred timestamps need streamed turbo and 1–2048 frames");
+  const querySet = deferred ? device.createQuerySet({ type: "timestamp", count }) : null;
   const results = [], checks = [];
   for (let id = first; id < first + scenes; id++) {
     const shots = {};
@@ -134,6 +141,11 @@ async function main() {
       set(mode); pose(id, 0.15); await pass.render(); pass.resetHistory(); pass.frameIndex = 0;
       for (let i = -5; i < frames; i++) {
         pose(id, 0.25 + i * 0.02);
+        if (querySet && i >= 0) {
+          const index = results.length * 2;
+          net.recorder.frameTimestamps = { querySet, beginningOfPassWriteIndex: index,
+            endOfPassWriteIndex: index + 1 };
+        }
         const start = performance.now(), stats = await pass.render();
         const returned = phases ? performance.now() : 0;
         await device.queue.onSubmittedWorkDone();
@@ -145,6 +157,7 @@ async function main() {
             row.render = returned - start;
             row.wait = end - returned;
           }
+          if (querySet) delete net.recorder.frameTimestamps;
           results.push(row);
         }
         if (b === 0 && i >= 0 && (q.has("every") || i === 0 || i === frames - 1)) (shots[mode] ??= []).push(await picture());
@@ -159,6 +172,28 @@ async function main() {
         if (meter) row.temporal = meter(base, s).temporal;
         checks.push(row);
       });
+    }
+  }
+  if (querySet) {
+    const size = count * 8;
+    const resolve = device.createBuffer({ size, usage: GPUBufferUsage.QUERY_RESOLVE | GPUBufferUsage.COPY_SRC });
+    const read = device.createBuffer({ size, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
+    try {
+      const encoder = device.createCommandEncoder();
+      encoder.resolveQuerySet(querySet, 0, count, resolve, 0);
+      encoder.copyBufferToBuffer(resolve, 0, read, 0, size);
+      device.queue.submit([encoder.finish()]);
+      await read.mapAsync(GPUMapMode.READ);
+      const ticks = new BigUint64Array(read.getMappedRange());
+      results.forEach((row, i) => {
+        const elapsed = ticks[2*i+1] - ticks[2*i];
+        if (elapsed <= 0n || row.gpu != null) throw Error("Invalid streamed timestamp pair");
+        row.gpu = Number(elapsed) / 1e6;
+      });
+    } finally {
+      read.destroy();
+      resolve.destroy();
+      querySet.destroy();
     }
   }
   // The same features again and again: network time alone, modes alternating.

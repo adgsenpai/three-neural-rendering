@@ -1,5 +1,7 @@
 # Three.js neural rendering lab
 
+[Streamed network GPU timestamps and frame deadlines](DEFERRED.md)
+
 [Where streamed frames exceeded 20 ms](PHASES.md)
 
 [Streamed FP8 fusion across four scenes](STREAM-FUSION.md)

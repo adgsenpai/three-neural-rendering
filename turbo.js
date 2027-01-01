@@ -490,7 +490,7 @@ export async function turboKernels(backend, { fuse32 = false, tile = tiling, kin
     const encode = recorder.encode.bind(recorder);
     recorder.encode = (encoder) => {
       if (recorder.profiling || recorder.passes.some((p) => p.kind === "copy")) return encode(encoder);
-      const pass = encoder.beginComputePass({ label: "nr" });
+      const pass = encoder.beginComputePass({ label: "nr", timestampWrites: recorder.frameTimestamps });
       let last = null;
       for (const p of recorder.passes) {
         if (p.skip) continue;
