@@ -30,8 +30,13 @@ async function main() {
   const kept = needs((m) => +m & 8) ? await hotKernels(backend, retain) : null;
   const t0 = performance.now();
   const turbos = {}, stream = streamFrames(backend);
+  // Toggle just one family back to upstream arithmetic. Share the turbo pipelines.
+  const maskFor = new Map([["turbo-ref-window", 5], ["turbo-ref-gemm", 6]]);
+  const first = num("first", 0);
+  if (!Number.isInteger(first) || first < 0 || first + scenes > 4)
+    throw Error("Invalid scene range");
   const variants = modes.filter(m => m.startsWith("turbo"))
-    .map(m => m === "turbo-stream" ? "turbo" : m);
+    .map(m => m === "turbo-stream" || maskFor.has(m) ? "turbo" : m);
   for (const m of new Set(variants)) {
     // turbo-RxC-rxc fixes the tiles, for tuning.
     const t = m.match(/^turbo-(\d+)x(\d+)-(\d)x(\d)/);
@@ -44,9 +49,11 @@ async function main() {
   console.log("turbo ready", Math.round(performance.now() - t0), "ms", JSON.stringify(Object.values(turbos).map((t) => [t.bytes, t.pipelines])));
   const set = (m) => {
     m = String(m);
-    stream(m.endsWith("stream")); if (m === "turbo-stream") m = "turbo";
+    stream(m.endsWith("stream"));
+    const mask = maskFor.get(m) ?? 7;
+    if (m === "turbo-stream" || maskFor.has(m)) m = "turbo";
     for (const t of Object.values(turbos)) t.set(0);
-    if (turbos[m]) { turbos[m].set(7); edges.set(3); return; }
+    if (turbos[m]) { turbos[m].set(mask); edges.set(3); return; }
     const k = +m; if (hot) hot.set(0); if (k) (k & 8 ? kept : hot).set(k & 3); edges.set(k & 4 ? 3 : 0);
   };
   const target = new T.RenderTarget(width, height, { depthBuffer: false });
@@ -64,7 +71,7 @@ async function main() {
   }
   // Repeat the same sequence and require the same bytes each time.
   const repeats = { frames: 0, odd: [] };
-  for (let round = 0; round < num("repeat", 0); round++) for (const mode of modes) for (let id = 0; id < scenes; id++) {
+  for (let round = 0; round < num("repeat", 0); round++) for (const mode of modes) for (let id = first; id < first + scenes; id++) {
     set(mode); pose(id, 0.15); await pass.render(); pass.resetHistory(); pass.frameIndex = 0;
     for (let i = 0; i < frames; i++) {
       pose(id, 0.25 + i * 0.02); await pass.render();
@@ -100,7 +107,7 @@ async function main() {
     }
   }
   const results = [], checks = [];
-  for (let id = 0; id < scenes; id++) {
+  for (let id = first; id < first + scenes; id++) {
     const shots = {};
     for (let b = 0; b < blocks; b++) for (const mode of (b + id) % 2 ? [...modes].reverse() : modes) {
       set(mode); pose(id, 0.15); await pass.render(); pass.resetHistory(); pass.frameIndex = 0;

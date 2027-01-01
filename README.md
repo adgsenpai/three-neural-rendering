@@ -1,5 +1,7 @@
 # Three.js neural rendering lab
 
+[640 × 384 window attention and FP8 comparison](ISOLATE.md)
+
 [Third generation kernels and median timings](SPEED.md)
 
 [Paper (PDF)](paper/main.pdf) · [How others integrate neural rendering](RESEARCH.md)
