@@ -9,7 +9,7 @@ import { gpuAdapter } from "./adapter.js";
 import { matrixDevice, projections } from "./projections.js";
 import { hotKernels } from "./hot.js";
 import * as retain from "./retain.js";
-import { streamFrames, turboKernels, tiling } from "./turbo.js";
+import { streamFrames, turboKernels, tiling, tunedOptions } from "./turbo.js";
 import { setup } from "./scenes.js";
 window.bench = main();
 async function main() {
@@ -52,14 +52,25 @@ async function main() {
   const variants = modes.filter(m => m.startsWith("turbo"))
     .map(family);
   for (const m of new Set(variants)) {
-    const depth = ["pad", "padhalf", "padquarter", "padeighth"]
-      .findIndex(suffix => m === "turbo-fused32-" + suffix);
-    if (m === "turbo-fused32" || m === "turbo-fused32-split" || depth >= 0) {
-      turbos[m] = await turboKernels(backend, {
-        fuse32: true, splitOutput: m.endsWith("-split"),
-        padScores: depth >= 0, padHalf: depth >= 1,
-        padQuarter: depth >= 2, padEighth: depth >= 3
-      });
+    if (/^turbo-fused32(?:-|$)/.test(m)) {
+      const suffix = m.slice("turbo-fused32".length);
+      const padded = { padAll: true, padQkv: true };
+      const layouts = {
+        "": {},
+        "-split": { splitOutput: true },
+        "-pad": { padScores: true },
+        "-padhalf": { padScores: true, padHalf: true },
+        "-padquarter": { padScores: true, padHalf: true, padQuarter: true },
+        "-padeighth": { padScores: true, padHalf: true, padQuarter: true, padEighth: true },
+        "-padall": { padAll: true },
+        "-padqkv": padded,
+        "-fusionpitch": { ...padded, padFusion: true },
+        "-pfull": { ...padded, padFusion: true, padGemm: true },
+        "-tuned": tunedOptions,
+        "-retile": { ...tunedOptions, maxChunk: undefined },
+      };
+      if (!Object.hasOwn(layouts, suffix)) throw Error("Unknown fusion mode: " + m);
+      turbos[m] = await turboKernels(backend, { fuse32: true, ...layouts[suffix] });
       continue;
     }
     // Change only the ten non-residual K32 N128 FP8 expansions.
@@ -162,9 +173,15 @@ async function main() {
     throw Error("Deferred timestamps need streamed turbo and 1–2048 frames");
   const querySet = deferred ? device.createQuerySet({ type: "timestamp", count }) : null;
   const results = [], checks = [];
+  // A complete cycle places each ablation at each position exactly once.
+  const orderFor = (id, block) => {
+    if (!q.has("rotate")) return (block + id) % 2 ? [...modes].reverse() : modes;
+    const offset = (block + id) % modes.length;
+    return [...modes.slice(offset), ...modes.slice(0, offset)];
+  };
   for (let id = first; id < first + scenes; id++) {
     const shots = {}, inputs = [];
-    for (let b = 0; b < blocks; b++) for (const mode of (b + id) % 2 ? [...modes].reverse() : modes) {
+    for (let b = 0; b < blocks; b++) for (const mode of orderFor(id, b)) {
       set(mode); pose(id, 0.15); await pass.render(); pass.resetHistory(); pass.frameIndex = 0;
       for (let i = -5; i < frames; i++) {
         pose(id, 0.25 + i * 0.02);

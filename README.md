@@ -1,5 +1,12 @@
 # Three.js neural rendering lab
 
+[Updated paper (PDF)](paper/main.pdf) · [Tuned renderer and reproduction commands](TUNING.md) · [Raw results](results/)
+
+On an RTX 5060 Laptop GPU, the opt-in **Full · Tuned** renderer reduced median frame time from **18.20 to 14.80 ms at 512 × 320** and from **25.10 to 19.70 ms at 640 × 384** in paired four-scene trials. A second 640 × 384 run fell from 22.00 to 17.05 ms. The two larger trials finished 191 and 310 of 320 frames below 20 ms, respectively. The control used score padding through quarter resolution. Against the newer eighth-resolution control, Tuned reduced the median from 23.70 to 18.90 ms at 640 × 384. Both paths approximate the original network. [Results and limitations](TUNING.md)
+
+<details>
+<summary>Earlier experiments</summary>
+
 [Eighth-resolution attention at 640 × 384](PADEIGHTH.md)
 
 [Quarter-resolution attention at 640 × 384](PADQUARTER.md)
@@ -36,7 +43,7 @@
 
 [Third generation kernels and median timings](SPEED.md)
 
-[Paper (PDF)](paper/main.pdf) · [How others integrate neural rendering](RESEARCH.md)
+[How others integrate neural rendering](RESEARCH.md)
 
 [RTX 5060 paired FP8 timings and temporal replay](PAIRED.md)
 
@@ -52,9 +59,9 @@
 
 [Read the RTX 5060 test report](REPORT.md) · [Raw frame times](results/) · [Experimental matrix test](matrix.mjs)
 
-A WebGPU comparison viewer with four procedural scenes. The compact pass fits a small colour and edge model. The full pass runs the community OpenDLSS-NR implementation with a compatible local model. This is independent research by ADGSTUDIOS and has no NVIDIA endorsement.
+</details>
 
-The [second round](SPEED.md) recorded 119 of 120 streamed frames below 20 ms at 512 × 320. At [640 × 384](WIDE.md), all 120 streamed frames missed the deadline. The [first round](FRAME-BUDGET.md) used earlier kernels.
+A WebGPU comparison viewer with four procedural scenes. The compact pass fits a small colour and edge model. The full pass runs the community OpenDLSS-NR implementation with a compatible local model. This is independent research by ADGSTUDIOS and has no NVIDIA endorsement.
 
 ## Run locally
 
@@ -79,6 +86,7 @@ Open [localhost on port 8056](http://127.0.0.1:8056/). Pick a scene, freeze rota
 | Split | Same as full | Original left, full output right |
 | Full · subgroup projections | Local weights and supported experimental NVIDIA WebGPU device | Two faster FP16 kernels with possible pixel differences |
 | Full · approximate FP8 + attention | Local weights and experimental NVIDIA WebGPU | Modified arithmetic throughout the full graph |
+| Full · Tuned | Local weights, experimental NVIDIA subgroup matrices and about 292 MB of extra GPU memory | Streamed full network with padded attention and fused projections at 512 × 320 |
 
 The bundled example is independent of the private benchmark checkpoint. It demonstrates the same compact architecture with a different appearance. Regenerate it with `python3 train.py --public`. For full mode put a compatible manifest in `weights/manifest.json` and binaries in `weights/model/stages/`. Use only models you have rights to use. Expect a long initial compile. The full path requires shader-f16 and 32 KiB of workgroup storage.
 
@@ -89,7 +97,7 @@ The browser scripts target Linux with Google Chrome and the NVIDIA Vulkan ICD. T
 ```bash
 # With the viewer running, in another terminal
 node check.mjs
-# Add --full to exercise split and full with a compatible model
+# Add --full for split and full or --tuned for the accelerated mode and switching checks
 # Independent matrix microbenchmark
 npm run matrix
 # With your own compatible model

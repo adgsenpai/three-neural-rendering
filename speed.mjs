@@ -24,8 +24,12 @@ try {
   if (rest.swap !== undefined) console.log("Completed", o.runs.length, "input sequences");
   else {
   const f = (x) => x.toFixed(2);
+  const timed = rest.every === undefined ? o.results : o.results.filter(row => row.block > 0);
+  if (rest.every !== undefined) console.log("Timing excludes capture block 0.");
   for (const mode of o.modes) {
-    const r = o.results.filter((x) => x.mode === mode), g = o.replay.filter((x) => x.mode === mode).map((x) => x.gpu), c = o.checks.filter((x) => x.mode === mode);
+    const r = timed.filter((x) => x.mode === mode);
+    const g = o.replay.filter((x) => x.mode === mode).map((x) => x.gpu);
+    const c = o.checks.filter((x) => x.mode === mode);
     console.log(mode.padEnd(16), r.length ? `frame ${f(quantile(r.map((x) => x.wall), 0.5))} p95 ${f(quantile(r.map((x) => x.wall), 0.95))} ${r[0].gpu ? `network ${f(quantile(r.map((x) => x.gpu), 0.5))} p95 ${f(quantile(r.map((x) => x.gpu), 0.95))}` : ""}` : "",
       g[0] ? `replay ${f(quantile(g, 0.5))} p95 ${f(quantile(g, 0.95))}` : "",
       [...new Set(c.map((x) => x.ref))].map((ref) => { const d = c.filter((x) => x.ref === ref); return `| vs ${ref}: mae ${d.map((x) => f(x.mae)).join("/")} max ${Math.max(...d.map((x) => x.max))}`; }).join(" "));

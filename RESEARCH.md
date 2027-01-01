@@ -1,6 +1,12 @@
 # How others integrate DLSS 5 neural rendering, and what we can copy
 
-Every source below was opened on 1 January 2027. Where only a secondary source was readable, the entry says so. Nothing here shows that our output matches NVIDIA's product. The [paper](paper/main.pdf) uses the same sources.
+The original integration survey dates to 1 January 2027. The GPU kernel sources below were checked on 2 January 2027. Where only a secondary source was readable, the entry says so. Nothing here shows that our output matches NVIDIA's product. The [paper](paper/main.pdf) uses the same sources.
+
+## Workgroup layout and timing, 2 January 2027
+
+- NVIDIA describes how row padding can change shared-memory bank conflicts. We tested eight extra FP16 elements per row in the score matrix, Q/K/V, the fused hidden tile and staged projections. The bank model motivates the layout. The experiment measures time without bank counters. [CUDA Best Practices Guide](https://docs.nvidia.com/cuda/cuda-c-best-practices-guide/index.html) · [Dawn matrix strides](https://dawn.googlesource.com/dawn/+/refs/heads/main/docs/dawn/features/subgroup_matrix.md)
+- FlashAttention-2 divides queries among warps that share keys and values. Our four subgroups use that partition and materialise the entire 64 × 64 score matrix. CUTLASS describes the reuse and occupancy trade-off behind the new tile selection and 64-channel staging limit. [Dao, §3.3](https://arxiv.org/pdf/2307.08691) · [NVIDIA CUTLASS](https://docs.nvidia.com/cutlass/4.8.1/media/docs/cpp/efficient_gemm.html)
+- A network timestamp covers the compute pass. The wall clock also covers the rest of rendering through queue completion, excluding display refresh. The distinction matters when the network fits in 20 ms and the frame misses. [WebGPU queue semantics](https://www.w3.org/TR/webgpu/#dom-gpuqueue-onsubmittedworkdone) · [Measurements](TUNING.md)
 
 ## What to copy, in order
 

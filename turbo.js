@@ -38,14 +38,25 @@ export function gemmCode(o) {
   const warps = (R / 16 / r) * (C / 16 / c) * parts,
     lanes = warps * 32,
     across = C / 16 / c;
-  const chunk = Math.min(span, 8192 / R / parts),
-    words = (R * chunk) / 4;
+  // Each partition traverses K in order. A shorter staging buffer adds
+  // barriers but leaves space for more resident workgroups.
+  const limit = Math.min(span, 8192 / R / parts, o.maxChunk ?? Infinity);
+  if (limit < 16 || limit % 16) throw Error("Invalid matrix staging width");
+  const chunk = span % limit === 0 ? limit : 32;
+  const words = (R * chunk) / 4;
   const direct = o.output === "half" && !o.residual && parts === 1,
     each = (f) =>
       range(r)
         .flatMap((i) => range(c).map((j) => f(i, j)))
         .join("\n");
-  const at = (i, j) => `(rb+${i * 16}u)*${C}u+cb+${j * 16}u`;
+  // Keep the packed layouts for any tile that would exceed the 32 KiB limit.
+  const rowsPerGroup = R * parts;
+  const extra = direct ? 8 : 16;
+  const fits = rowsPerGroup * (chunk + (direct ? 0 : C) + extra) <= 16384;
+  const inputStride = chunk + (fits && o.padGemm ? 8 : 0);
+  const outputStride = C + (fits && o.padGemm ? 8 : 0);
+  const address = (width, pitch) => pitch === width ? "i*4u" : `i*4u+(i/${width / 4}u)*8u`;
+  const at = (i, j) => `(rb+${i * 16}u)*${outputStride}u+cb+${j * 16}u`;
   const residual =
     o.residual === "e4"
       ? `unpack(skip[at/4u])*256.0h`
@@ -57,8 +68,8 @@ export function gemmCode(o) {
 ${o.residual ? "@group(0) @binding(3) var<storage,read> skip:array<u32>;" : ""}
 ${o.silu ? "@group(0) @binding(5) var<storage,read> table:array<u32>;\nfn look(h:u32)->u32{return (table[h>>2u]>>((h&3u)*8u))&255u;}" : ""}
 ${o.output === "dual" ? "@group(0) @binding(4) var<storage,read_write> raw:array<u32>;" : ""}
-var<workgroup> a:array<f16,${R * chunk * parts}>;
-${direct ? "" : `var<workgroup> t:array<f16,${R * C * parts}>;`}
+var<workgroup> a:array<f16,${R * inputStride * parts}>;
+${direct ? "" : `var<workgroup> t:array<f16,${R * outputStride * parts}>;`}
 @compute @workgroup_size(${lanes}) fn main(@builtin(workgroup_id) g:vec3u,@builtin(local_invocation_index) lane:u32,@builtin(subgroup_id) warp:u32){
  let batch=g.x/${N / C}u; let col=(g.x%${N / C}u)*${C}u; let row=(g.y+g.z*65535u)*${R}u;
  let begin=${o.broadcast ? "0u" : `batch*${K}u`};
@@ -71,7 +82,7 @@ ${direct ? "" : `var<workgroup> t:array<f16,${R * C * parts}>;`}
   let rr=i/${C / 4}u; let cc=(i%${C / 4}u)*4u; let at=(row+rr)*${outCh}u+col+cc;
   var v=vec4h(0);
   if(row+rr<${rows}u){let s=${K * N * o.batches}u+col+cc; v=vec4h(vec4f(${residual})*vec4f(vec4h(w[s],w[s+1u],w[s+2u],w[s+3u])));}
-  let p=i*4u; t[p]=v.x; t[p+1u]=v.y; t[p+2u]=v.z; t[p+3u]=v.w;
+  let p=${address(C, outputStride)}; t[p]=v.x; t[p+1u]=v.y; t[p+2u]=v.z; t[p+3u]=v.w;
  }`
      : ""
  }
@@ -81,15 +92,15 @@ ${direct ? "" : `var<workgroup> t:array<f16,${R * C * parts}>;`}
   for(var i=lane;i<${words * parts}u;i+=${lanes}u){
    let j=i%${words}u; let first=(i/${words}u)*${span}u+base;
    let v=unpack(x[((row+j/${chunk / 4}u)*${inCh}u+begin+first)/4u+j%${chunk / 4}u]);
-   let p=i*4u; a[p]=v.x; a[p+1u]=v.y; a[p+2u]=v.z; a[p+3u]=v.w;
+   let p=${address(chunk, inputStride)}; a[p]=v.x; a[p+1u]=v.y; a[p+2u]=v.z; a[p+3u]=v.w;
   }
   workgroupBarrier();
-  ${o.residual ? `if(base==0u&&part==0u){${each((i, j) => `s${i}${j}=subgroupMatrixLoad<A>(&t,${at(i, j)},false,${C}u);`)}}` : ""}
+  ${o.residual ? `if(base==0u&&part==0u){${each((i, j) => `s${i}${j}=subgroupMatrixLoad<A>(&t,${at(i, j)},false,${outputStride}u);`)}}` : ""}
   for(var k=0u;k<${chunk}u;k+=16u){
    ${range(r)
      .map(
        (i) =>
-         `let a${i}=subgroupMatrixLoad<L>(&a,part*${R * chunk}u+(rb+${i * 16}u)*${chunk}u+k,false,${chunk}u);`,
+         `let a${i}=subgroupMatrixLoad<L>(&a,part*${R * inputStride}u+(rb+${i * 16}u)*${inputStride}u+k,false,${inputStride}u);`,
      )
      .join("\n")}
    ${range(c)
@@ -108,13 +119,13 @@ ${direct ? "" : `var<workgroup> t:array<f16,${R * C * parts}>;`}
            `subgroupMatrixStore(&y,(row+rb+${i * 16}u)*${outCh}u+batch*${N}u+col+cb+${j * 16}u,s${i}${j},false,${outCh}u);`,
        )
      : `workgroupBarrier();
- ${each((i, j) => `subgroupMatrixStore(&t,part*${R * C}u+${at(i, j)},s${i}${j},false,${C}u);`)}
+ ${each((i, j) => `subgroupMatrixStore(&t,part*${R * outputStride}u+${at(i, j)},s${i}${j},false,${outputStride}u);`)}
  workgroupBarrier();
  for(var i=lane;i<${(R * C) / 4}u;i+=${lanes}u){
   let rr=row+i/${C / 4}u; if(rr>=${rows}u){continue;}
-  let at=rr*${outCh}u+batch*${N}u+col+(i%${C / 4}u)*4u; let p=i*4u;
+  let at=rr*${outCh}u+batch*${N}u+col+(i%${C / 4}u)*4u; let p=${address(C, outputStride)};
   var h=vec4h(t[p],t[p+1u],t[p+2u],t[p+3u]);
-  ${parts > 1 ? `for(var q=1u;q<${parts}u;q++){let z=p+q*${R * C}u; h=h+vec4h(t[z],t[z+1u],t[z+2u],t[z+3u]);}` : ""}
+  ${parts > 1 ? `for(var q=1u;q<${parts}u;q++){let z=p+q*${R * outputStride}u; h=h+vec4h(t[z],t[z+1u],t[z+2u],t[z+3u]);}` : ""}
   ${
     o.output === "half"
       ? "y[at]=h.x; y[at+1u]=h.y; y[at+2u]=h.z; y[at+3u]=h.w;"
@@ -163,15 +174,17 @@ export function padWindow({ fullWidth, fullHeight }, width, height, channels, fu
   );
 }
 
-export function windowCode({ width, height, channels, sx, sy, pad = false }) {
+export function windowCode({ width, height, channels, sx, sy, pad = false, padQkv = false }) {
   // Offset successive score rows by four extra 32-bit words during normalization.
   const pitch = pad ? 72 : 64;
+  const stride = padQkv ? 40 : 32;
+  const tile = 16 * stride;
   return `${HEAD}${QUANT}
 @group(0) @binding(0) var<storage,read> qkv:array<vec4h>;
 @group(0) @binding(1) var<storage,read> scales:array<f32>;
 @group(0) @binding(2) var<storage,read> prior:array<f16>;
 @group(0) @binding(3) var<storage,read_write> y:array<u32>;
-var<workgroup> q:array<f16,2048>; var<workgroup> k:array<f16,2048>; var<workgroup> v:array<f16,2048>; var<workgroup> s:array<f16,${64 * pitch}>;
+var<workgroup> q:array<f16,${64 * stride}>; var<workgroup> k:array<f16,${64 * stride}>; var<workgroup> v:array<f16,${64 * stride}>; var<workgroup> s:array<f16,${64 * pitch}>;
 fn tiled(t:u32)->u32{let x=t&7u; let y=t>>3u; return (y>>2u)*32u+(x>>2u)*16u+(y&3u)*4u+(x&3u);}
 @compute @workgroup_size(128) fn main(@builtin(workgroup_id) g:vec3u,@builtin(subgroup_id) warp:u32,@builtin(subgroup_invocation_id) inv:u32){
  let lane=warp*32u+inv; let window=g.y+g.z*65535u;
@@ -192,21 +205,21 @@ fn tiled(t:u32)->u32{let x=t&7u; let y=t>>3u; return (y>>2u)*32u+(x>>2u)*16u+(y&
    let vb=pos*${(channels * 3) / 4}u+g.x*24u+16u+select(0u,4u,key);
    for(var i=0u;i<4u;i++){val[i]=q4(qkv[vb+i]);}
   }
-  let at=tiled(token)*32u;
+  let at=tiled(token)*${stride}u;
   for(var i=0u;i<8u;i++){let e=n[i]; let p=i*4u;
    if(key){k[at+p]=e.x;k[at+p+1u]=e.y;k[at+p+2u]=e.z;k[at+p+3u]=e.w;}
-   else{let o=token*32u+p; q[o]=e.x;q[o+1u]=e.y;q[o+2u]=e.z;q[o+3u]=e.w;}}
+   else{let o=token*${stride}u+p; q[o]=e.x;q[o+1u]=e.y;q[o+2u]=e.z;q[o+3u]=e.w;}}
   for(var i=0u;i<4u;i++){let e=val[i]; let o=at+select(0u,16u,key)+i*4u; v[o]=e.x;v[o+1u]=e.y;v[o+2u]=e.z;v[o+3u]=e.w;}
  }
  workgroupBarrier();
  {
-  let q0=subgroupMatrixLoad<L>(&q,warp*512u,false,32u); let q1=subgroupMatrixLoad<L>(&q,warp*512u+16u,false,32u);
+  let q0=subgroupMatrixLoad<L>(&q,warp*${tile}u,false,${stride}u); let q1=subgroupMatrixLoad<L>(&q,warp*${tile}u+16u,false,${stride}u);
   ${range(4)
     .map(
       (j) => `{
    var c=subgroupMatrixLoad<A>(&prior,(g.x*64u+warp*16u)*64u+${j * 16}u,false,64u);
-   c=subgroupMatrixMultiplyAccumulate(q0,subgroupMatrixLoad<R>(&k,${j * 512}u,true,32u),c);
-   c=subgroupMatrixMultiplyAccumulate(q1,subgroupMatrixLoad<R>(&k,${j * 512 + 16}u,true,32u),c);
+   c=subgroupMatrixMultiplyAccumulate(q0,subgroupMatrixLoad<R>(&k,${j * tile}u,true,${stride}u),c);
+   c=subgroupMatrixMultiplyAccumulate(q1,subgroupMatrixLoad<R>(&k,${j * tile + 16}u,true,${stride}u),c);
    subgroupMatrixStore(&s,warp*${16 * pitch}u+${j * 16}u,c,false,${pitch}u);}`,
     )
     .join("\n")}
@@ -229,15 +242,15 @@ fn tiled(t:u32)->u32{let x=t&7u; let y=t>>3u; return (y>>2u)*32u+(x>>2u)*16u+(y&
   var c0=A(); var c1=A();
   for(var i=0u;i<4u;i++){
    let m=subgroupMatrixLoad<L>(&s,warp*${16 * pitch}u+i*16u,false,${pitch}u);
-   c0=subgroupMatrixMultiplyAccumulate(m,subgroupMatrixLoad<R>(&v,i*512u,false,32u),c0);
-   c1=subgroupMatrixMultiplyAccumulate(m,subgroupMatrixLoad<R>(&v,i*512u+16u,false,32u),c1);
+   c0=subgroupMatrixMultiplyAccumulate(m,subgroupMatrixLoad<R>(&v,i*${tile}u,false,${stride}u),c0);
+   c1=subgroupMatrixMultiplyAccumulate(m,subgroupMatrixLoad<R>(&v,i*${tile}u+16u,false,${stride}u),c1);
   }
-  subgroupMatrixStore(&q,warp*512u,c0,false,32u); subgroupMatrixStore(&q,warp*512u+16u,c1,false,32u);
+  subgroupMatrixStore(&q,warp*${tile}u,c0,false,${stride}u); subgroupMatrixStore(&q,warp*${tile}u+16u,c1,false,${stride}u);
  }
  workgroupBarrier();
  if(inside){
   let first=select(0u,16u,key);
-  for(var i=0u;i<4u;i++){let p=token*32u+first+i*4u; y[pos*${channels / 4}u+g.x*8u+first/4u+i]=e4(vec4f(vec4h(q[p],q[p+1u],q[p+2u],q[p+3u])));}
+  for(var i=0u;i<4u;i++){let p=token*${stride}u+first+i*4u; y[pos*${channels / 4}u+g.x*8u+first/4u+i]=e4(vec4f(vec4h(q[p],q[p+1u],q[p+2u],q[p+3u])));}
  }
 }`;
 }
@@ -392,8 +405,29 @@ export function streamFrames(backend) {
   return (value) => { on = value; };
 }
 
+// Let one workgroup share its activation tile across all QKV channels at
+// the 32- and 64-channel layers. Use more subgroups on wider output projections.
+function tunedTile(o) {
+  if (!o.partition && !o.residual) {
+    if (o.N === 96 || o.N === 192) return { R: 32, C: o.N, r: 2, c: 3 };
+    if (o.N >= 768 && o.N % 128 === 0) return { R: 16, C: 128, r: 1, c: 2 };
+  }
+  return tiling(o);
+}
+
+export const tunedOptions = Object.freeze({
+  fuse32: true, padAll: true, padQkv: true, padFusion: true,
+  padGemm: true, tile: tunedTile, maxChunk: 64,
+});
+
 const caches = new WeakMap();
-export async function turboKernels(backend, { fuse32 = false, splitOutput = false, padScores = false, padHalf = false, padQuarter = false, padEighth = false, tile = tiling, kinds = ["gemm_fp8", "window_attend", "vit_attend", "downsample", "upsample_residual", "post_blend"] } = {}) {
+export async function turboKernels(backend, {
+  fuse32 = false, splitOutput = false, padFusion = false,
+  padScores = false, padHalf = false, padQuarter = false, padEighth = false,
+  padAll = false, padQkv = false,
+  padGemm = false, maxChunk, tile = tiling,
+  kinds = ["gemm_fp8", "window_attend", "vit_attend", "downsample", "upsample_residual", "post_blend"],
+} = {}) {
   const net = backend.network, d = net.device;
   if (!caches.has(d)) caches.set(d, new Map());
   const cache = caches.get(d);
@@ -442,6 +476,8 @@ export async function turboKernels(backend, { fuse32 = false, splitOutput = fals
           { K: o.K, N: o.N, BATCHES: o.batches, OFFSET: o.offset, AUX: o.aux, AUXN: auxN, CH: o.ch }, b[1], Math.ceil(size / 1024));
         const { offset, aux, ch, ...shape } = o;
         if (fuse32) expanded.set(item, weights);
+        shape.padGemm = padGemm;
+        shape.maxChunk = maxChunk;
         const pipeline = await compile(gemmCode(shape)), tiles = Math.ceil(o.rows / o.R);
         return { item, kind: 1, pipeline, x: (o.N / o.C) * o.batches, y: Math.min(tiles, 65535), z: Math.ceil(tiles / 65535),
           bind: group(pipeline, [b[0], weights, b[2], b[3], b[7], o.silu && !o.math ? b[5] : null]) };
@@ -464,8 +500,8 @@ export async function turboKernels(backend, { fuse32 = false, splitOutput = fals
       }
       const [, heads, width, height, channels, sx, sy] = p;
       const prior = await derive(`prior/${id(b[3])}`, heads * 8192, PRIOR, undefined, b[3], heads * 8);
-      const pad = padWindow(net.geometry, width, height, channels, padScores, padHalf, padQuarter, padEighth);
-      const pipeline = await compile(windowCode({ width, height, channels, sx, sy, pad }));
+      const pad = padAll || padWindow(net.geometry, width, height, channels, padScores, padHalf, padQuarter, padEighth);
+      const pipeline = await compile(windowCode({ width, height, channels, sx, sy, pad, padQkv }));
       const windows = Math.ceil((width + sx) / 8) * Math.ceil((height + sy) / 8);
       return { item, kind: 2, pipeline, x: heads, y: Math.min(windows, 65535), z: Math.ceil(windows / 65535),
         bind: group(pipeline, [b[1], b[2], prior, b[6]]) };
@@ -485,7 +521,7 @@ export async function turboKernels(backend, { fuse32 = false, splitOutput = fals
           u.batches !== 1 || v.batches !== 1 || !u.silu || v.silu ||
           u.residual || !v.residual || u.output !== "e4" || v.output !== "dual" ||
           u.partition || v.partition) continue;
-      const pipeline = await compile(fused32Code(v.residual, splitOutput));
+      const pipeline = await compile(fused32Code(v.residual, splitOutput, padFusion));
       const bind = group(pipeline, [a.buffers[0], expanded.get(a), expanded.get(b),
         a.buffers[5], b.buffers[3], b.buffers[2], b.buffers[7]]);
       Object.assign(x, { pipeline, bind, skip:a, x:1, y:u.rows/16, z:1 });
@@ -531,7 +567,8 @@ export async function turboKernels(backend, { fuse32 = false, splitOutput = fals
 }
 
 // Two subgroups expand 16 rows, round through the same SiLU table, then contract.
-function fused32Code(residual, splitOutput) {
+function fused32Code(residual, splitOutput, padFusion) {
+  const pitch = padFusion ? 136 : 128;
   // Separate output storage avoids waiting for both residual loads before storing.
   const dst = splitOutput ? "outTile" : "a";
   return HEAD + QUANT + UNPACK + `
@@ -543,7 +580,7 @@ function fused32Code(residual, splitOutput) {
 @group(0) @binding(5) var<storage,read_write> y:array<u32>;
 @group(0) @binding(6) var<storage,read_write> raw:array<u32>;
 var<workgroup> a:array<f16,512>;
-var<workgroup> t:array<f16,2048>;
+var<workgroup> t:array<f16,${16 * pitch}>;
 ${splitOutput ? "var<workgroup> outTile:array<f16,512>;" : ""}
 fn look(h:u32)->u32{return (table[h>>2u]>>((h&3u)*8u))&255u;}
 @compute @workgroup_size(64) fn main(@builtin(workgroup_id) g:vec3u,
@@ -559,9 +596,10 @@ fn look(h:u32)->u32{return (table[h>>2u]>>((h&3u)*8u))&255u;}
   let l=subgroupMatrixLoad<L>(&a,k,false,32u);
   ${range(4).map(j=>`s${j}=subgroupMatrixMultiplyAccumulate(l,subgroupMatrixLoad<R>(&up,warp*2048u+${512*j}u+k*16u,false,16u),s${j});`).join('\n')}
  }
- ${range(4).map(j=>`subgroupMatrixStore(&t,warp*64u+${16*j}u,s${j},false,128u);`).join('\n')}
+ ${range(4).map(j=>`subgroupMatrixStore(&t,warp*64u+${16*j}u,s${j},false,${pitch}u);`).join('\n')}
  workgroupBarrier();
- for(var p=lane*4u;p<2048u;p+=256u){
+ for(var j=lane*4u;j<2048u;j+=256u){
+  let p=${padFusion ? "j+(j>>7u)*8u" : "j"};
   let u=bitcast<vec2u>(vec4h(t[p],t[p+1u],t[p+2u],t[p+3u]));
   let v=unpack(look(u.x&65535u)|(look(u.x>>16u)<<8u)|(look(u.y&65535u)<<16u)|(look(u.y>>16u)<<24u));
   t[p]=v.x; t[p+1u]=v.y; t[p+2u]=v.z; t[p+3u]=v.w;
@@ -575,7 +613,7 @@ fn look(h:u32)->u32{return (table[h>>2u]>>((h&3u)*8u))&255u;}
  workgroupBarrier();
  var acc=subgroupMatrixLoad<A>(&a,warp*16u,false,32u);
  for(var k=0u;k<128u;k+=16u){
-  let l=subgroupMatrixLoad<L>(&t,k,false,128u);
+  let l=subgroupMatrixLoad<L>(&t,k,false,${pitch}u);
   let r=subgroupMatrixLoad<R>(&down,warp*2048u+k*16u,false,16u);
   acc=subgroupMatrixMultiplyAccumulate(l,r,acc);
  }

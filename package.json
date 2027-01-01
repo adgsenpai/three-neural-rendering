@@ -9,7 +9,7 @@
     "full": "mkdir -p pairs && node suite.mjs",
     "compact": "node compactrun.mjs && python3 metrics.py",
     "matrix": "node matrix.mjs",
-    "test": "node verify.mjs && node verify-projections.mjs && node verify-hot.mjs && node verify-motion.mjs && node verify-sequence.mjs && node verify-paired.mjs && node frame-budget.mjs && node verify-wide.mjs && node verify-isolate.mjs && node verify-expand.mjs && node verify-stream-fusion.mjs && node verify-phases.mjs && node verify-boxes.mjs && node verify-inputs.mjs && node verify-swap.mjs && node verify-pulse.mjs && node verify-reset.mjs && node verify-bundle.mjs && node verify-split.mjs && node verify-pad.mjs",
+    "test": "node verify.mjs && node verify-projections.mjs && node verify-hot.mjs && node verify-motion.mjs && node verify-sequence.mjs && node verify-paired.mjs && node frame-budget.mjs && node verify-wide.mjs && node verify-isolate.mjs && node verify-expand.mjs && node verify-stream-fusion.mjs && node verify-phases.mjs && node verify-boxes.mjs && node verify-inputs.mjs && node verify-swap.mjs && node verify-pulse.mjs && node verify-reset.mjs && node verify-bundle.mjs && node verify-split.mjs && node verify-pad.mjs && node verify-tuned.mjs",
     "projections": "node experiment.mjs",
     "temporal": "node temporal.mjs",
     "hot": "node hotbench.mjs",

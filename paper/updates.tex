@@ -1,3 +1,127 @@
-% Results from SPEED.md, QUALITY.md and assets-lab/README.md. Values must come from numbers.py.
-\section{Ongoing studies}
-Three studies continue in the same repository at the time of this version: further kernel speed, image quality with more detailed scenes, and applying the effect to assets instead of frames. None had published results when this version was built, so no outcome is reported here.
+\FloatBarrier
+\section{Streaming the full network}\label{sec:streaming}
+
+The earlier full-network tests used intermediate timing waits. We next kept history active and changed how the GPU received the work. The first step, called Turbo, expands packed weights once on the GPU, reads them in matrix-tile order, and keeps the running sums in subgroup matrices. It fuses normalisation into global attention when the padded sequence has at most 128 tokens. It also uses half-precision matrix products for window attention. Streaming then removes intermediate waits while retaining the final queue completion check.
+
+\begin{table}[!htbp]
+\centering\small
+\caption{Earlier active-history trial at $512\times320$. Two blocks of 15 frames per scene give 120 frames per row. Order reverses between blocks. Only the first block includes endpoint captures, taken after timing.}\label{tab:streamed}
+\begin{tabular}{@{}lrrr@{}}
+\toprule
+Path & Frame median (ms) & Frame p95 (ms) & Under \BUDGET\ms \\
+\midrule
+\rows{generated/streamed}\bottomrule
+\end{tabular}
+\end{table}
+
+Table~\ref{tab:streamed} places the reference and approximations in the same session. The reference medians in Tables~\ref{tab:hot} and~\ref{tab:streamed} differ substantially. A ratio across those sessions would mix changes in arithmetic, history policy and device state.
+
+\section{Tuning the memory layout}\label{sec:tuning}
+
+\paragraph{Control.}
+Our starting point for the new experiment is the streamed network with ten fused expansion--contraction pairs. Each pair applies a 32-to-128-channel projection, rounds through the same activation table, and projects back to 32 channels without writing the intermediate tensor to device storage. The control already pads score rows in the full-, half- and quarter-resolution windows. It is the most recent configuration at revision \texttt{dd18f4a}. We keep its image size, model, temporal history, poses and FP16 accumulation order fixed.
+
+\paragraph{Why row length matters.}
+A workgroup computes an $8\times8$ window. Four subgroups each handle 16 queries and share keys and values. This resembles the query split in FlashAttention-2~\cite{flash2}. Here all $64\times64$ scores reside in workgroup memory. They are written by matrix operations and then normalised by pairs of lanes. The two access patterns favour different memory layouts.
+
+On a simplified NVIDIA model with 32 banks of 32-bit words~\cite{banks}, the bank of the first element of row $r$ at an even pitch $p$ in halves is $(b_0+rp/2)\bmod 32$. With 64 halves all rows start at the same bank. At 72 halves they cycle through eight. The matrix stride counts elements~\cite{dawnmatrix}. We changed the pitch without inserting entries in the logical softmax. This model motivates the experiment. We collected no hardware counters that could establish bank conflicts as the cause.
+
+\paragraph{Changes under test.}
+We extended 72-half score rows to every window and changed the query, key and value strides from 32 to 40. This uses 24\,KiB per workgroup. We then padded the fused intermediate from 128 to 136 and added eight halves to each staged matrix row where the tile fits within 32\,KiB. Storage tensors stay packed. The final changes share activations across 96 or 192 output channels, divide wide products among more subgroups and stage at most 64 reduction channels at once. Shorter stages reduce the working set at the cost of more barriers, a trade-off familiar from tiled matrix multiplication~\cite{cutlass}.
+
+\begin{table}[!htbp]
+\centering\small
+\caption{Cumulative changes on the relief scene at $640\times384$. Each row adds one change to the preceding row. Times are medians in ms. The first two columns of times come from separate profiles and cannot be added to reconstruct a frame.}\label{tab:layouts}
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+Layout & Window attention & FP8 projections & Network & Frame \\
+\midrule
+\rows{generated/layouts}\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Selection and checks.}
+Exploratory trials on the relief scene guided our choice of tile sizes. We then replayed the seven layouts in a rotating order. Each occupied every position once in seven blocks of 12 timed frames, after a separate capture block. We also took three profiles per layout, each opening a compute pass for every original graph slot. Skipped slots still incur instrumentation overhead. The FP8 profile rose after retiling even as the intact network median fell (Table~\ref{tab:layouts}). Whole-network and frame timings favoured 64-channel staging.
+
+\FloatBarrier
+\section{Paired evaluation at two resolutions}\label{sec:paired}
+
+For each scene and mode, we reset history, ran five warm-up poses and measured 20 consecutive rotations. The first block captured every displayed RGB image for comparison and was excluded from timing. Four further blocks alternated mode order, with opposite starting orders in neighbouring scenes. Each mode therefore contributed 320 timed frames at each size. GPU queries bracketed the network pass and were read back once after all scenes. Wall time includes scene rendering, submission, the network, composition and waiting for the submitted queue work~\cite{queue}.
+
+\begin{table}[!htbp]
+\centering\small
+\caption{Paired trials with the same approximate network. The last column counts complete frames strictly below \BUDGET\ms{} out of 320. Percentiles use the pooled frames within each row.}\label{tab:tuned}
+\begin{tabular}{@{}llrrrrr@{}}
+\toprule
+ & & \multicolumn{2}{c}{Network GPU (ms)} & \multicolumn{2}{c}{Frame (ms)} & \\
+\cmidrule(lr){3-4}\cmidrule(lr){5-6}
+Size & Layout & Median & p95 & Median & p95 & Under \BUDGET\ms \\
+\midrule
+\rows{generated/tuned}\bottomrule
+\end{tabular}
+\end{table}
+
+The frame median fell by \SmallSaving\% at $512\times320$ and \WideSaving\% at $640\times384$ in run~A (Table~\ref{tab:tuned}). The tuned median was lower in \SmallWins{} of 16 matched scene--block pairs at the smaller size and \WideWins{} of 16 in run~A. Median paired savings were \SmallDelta\ms{} and \WideDelta\ms. Each block has equal weight. Adjacent frames share history and are correlated.
+
+\paragraph{Replication.}
+Run~B reversed the starting order in a fresh browser session. The tuned median fell by \SecondSaving\% relative to its concurrent control, improving \SecondWins{} of 16 pairs. Both paths ran faster in B. The change in the number of on-time frames from \WideTunedHits{} to \SecondTunedHits{} illustrates how device or session variation affects a fixed deadline. We cannot isolate an order effect.
+
+\begin{figure}[!htbp]
+\centering
+\begin{tikzpicture}
+\begin{axis}[width=.95\linewidth,height=60mm,
+ xlabel={Frame time (ms)},ylabel={Cumulative share (\%)},
+ xmin=15,xmax=40,ymin=0,ymax=101,xtick={16,20,24,28,32,36,40},
+ ytick={0,20,40,60,80,100},tick align=outside,axis lines=left,
+ ymajorgrids,grid style={black!12},tick label style={font=\small},
+ label style={font=\small},legend style={at={(.98,.08)},anchor=south east,draw=none,font=\small},
+ legend cell align=left]
+\addplot[series,thick,const plot,mark=none] table[x=tuned,y=percent]{generated/distribution.dat};
+\addlegendentry{Tuned}
+\addplot[ink,thick,const plot,mark=none] table[x=control,y=percent]{generated/distribution.dat};
+\addlegendentry{Control}
+\addplot[black!75,dashed] coordinates {(20,0) (20,100)};
+\addlegendentry{20 ms}
+\end{axis}
+\end{tikzpicture}
+\caption{Distribution of completed frames at $640\times384$ in run~A. The curve shows the share completed by each time, including ties. The strict deadline count in Table~\ref{tab:tuned} excludes frames exactly at the boundary.}\label{fig:deadline}
+\end{figure}
+
+\begin{table}[!htbp]
+\centering\small
+\caption{Scene variation at $640\times384$ in run~A. Each row contains 80 timed poses per mode. The final column counts tuned frames under budget.}\label{tab:scenes}
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+Scene & Control median (ms) & Tuned median (ms) & Tuned p95 (ms) & Under \BUDGET\ms \\
+\midrule
+\rows{generated/scenes}\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Why late frames remain.}
+In run~A, even the slowest tuned network interval was \MaxNetwork\ms. Yet \LateCount{} frames missed the deadline (Figure~\ref{fig:deadline}), concentrated in the relief and radial fins scenes (Table~\ref{tab:scenes}). For the \OnTimeCount{} on-time frames, the median network time was \OnTimeGPU\ms{} and the median of the per-frame remainder, wall time minus network time, was \OnTimeRest\ms. For late frames the corresponding values were \LateGPU\ms{} and \LateRest\ms. The remainder includes other GPU work, submission and callback latency. Overlap prevents attributing it to a single cause.
+
+\paragraph{Newer control.}
+A subsequent revision (\texttt{6c00077}) padded the score rows in twelve more passes at one-eighth resolution. In a separate $640\times384$ comparison with eight alternating blocks of ten timed frames per scene, the median fell from \EighthMedian\ms{} with that control to \ShortMedian\ms{} with Tuned. The count below budget rose from \EighthHits{} to \ShortHits{} of 320. All 40 RGB pairs matched. We keep this run separate because the control and block length changed.
+
+\paragraph{Numerical agreement.}
+In the three primary trials all \Captures{} captured RGB pairs and \Transitions{} adjacent transitions agreed exactly between the control and tuned paths. A separate three-round repeat check found zero discrepancies in \Repeats{} comparisons against the first round. These tests cover displayed 8-bit RGB and leave internal tensor equivalence open.
+
+In a separate $640\times384$ replay against the original arithmetic, the same 20 poses per scene gave a mean absolute RGB error of \SpatialMean{} levels and a peak of \SpatialPeak. Let $e_t$ denote tuned minus reference RGB at fixed screen coordinates. Over 76 transitions the mean of $|e_t-e_{t-1}|$ was \AdjacentMean{} and its peak was \AdjacentPeak. This measures changes in signed error on a 0--255 scale. Moving edges contribute even without visible flicker.
+
+\FloatBarrier
+\section{How much of the edit survives?}
+
+Two companion experiments address appearance under different protocols. Their image sizes, scenes and metrics differ from the frame-budget trial.
+
+\paragraph{History in a guided pass.}
+A $768\times512$ network input includes a mirrored border around a $512\times288$ image. A guided pass transfers the edit to a $1920\times1080$ rendering. We reprojected the previous edit with motion vectors, excluding hidden surfaces and sky. Across 16 transitions, using history reduced mean absolute change in the edit from \StreetOff{} to \StreetGuided{} levels on a street and from \RoomOff{} to \RoomGuided{} in a room. Faint traces remained behind moving objects.
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=.95\linewidth]{../figures/quality-zoom-street.jpg}
+\caption{Street detail from the companion study. The rendered input is on the left and the guided edit on the right. The difference in shading is subtle. This still cannot show temporal stability.}\label{fig:guided}
+\end{figure}
+
+\paragraph{Baking the edit into textures.}
+For two objects, a robust average over 64 views and three lights was evaluated from 12 held-out viewpoints under four lights. We measured the fraction of the original squared difference from live rendering removed by the bake. The springbok and boulder recovered \SpringbokTotal\% and \BoulderTotal\% overall, but only \SpringbokFine\% and \BoulderFine\% in the fine component. Simple averaging performed similarly. Much more of the broad colour shift survived than of the fine detail.

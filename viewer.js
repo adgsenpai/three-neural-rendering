@@ -1,16 +1,15 @@
 import { hotKernels } from "./hot.js";
+import { gpuAdapter } from "./adapter.js";
 import { matrixDevice, projections } from "./projections.js";
+import { streamFrames, tunedOptions, turboKernels } from "./turbo.js";
 import { createStudent } from "./compact.js";
-import * as T from "three/webgpu";
 import {
   createNRRenderer,
   NRModel,
   DlssNrPass,
   backendBuilder,
-  tslBackend,
 } from "./upstream/packages/three-dlss-nr/src/index.ts";
 import { referenceWgslBackend } from "./upstream/packages/three-dlss-nr/src/reference-backend/index.ts";
-import { generateSyntheticModel } from "./upstream/packages/three-dlss-nr/src/synthetic/index.ts";
 
 import { setup } from "./scenes.js";
 import example from "./example.json";
@@ -24,9 +23,7 @@ async function main() {
   let requested;
   const option = mode.querySelector("[value=matrix]");
   try {
-    const adapter = await navigator.gpu?.requestAdapter({
-      powerPreference: "high-performance",
-    });
+    const adapter = navigator.gpu && await gpuAdapter();
     if (adapter?.features.has("chromium-experimental-subgroup-matrix"))
       requested = await matrixDevice(adapter);
   } catch (e) {
@@ -35,9 +32,14 @@ async function main() {
   option.disabled = !requested;
   if (!requested) option.textContent = "Subgroup matrices unavailable";
   const { renderer, device } = await createNRRenderer({ device: requested });
-  let kernels, hot;
-  const hotOption = mode.querySelector("[value=hot]");
-  hotOption.disabled = !requested;
+  let kernels, hot, tuned, stream;
+  const experimental = new Set(["matrix", "hot", "tuned"]);
+  const supportsFullTile = requested?.adapterInfo.subgroupMatrixConfigs.some(
+    (c) => c.M === 16 && c.N === 16 && c.K === 16 &&
+      c.componentType === "f16" && c.resultComponentType === "f16",
+  );
+  mode.querySelector("[value=hot]").disabled = !supportsFullTile;
+  mode.querySelector("[value=tuned]").disabled = !supportsFullTile;
   const canvas = renderer.domElement;
   document.querySelector("main").prepend(canvas);
 
@@ -64,12 +66,73 @@ async function main() {
   const fast = createStudent(renderer, scene, camera, 1280, 800, params);
   const picker = document.querySelector("#scene"),
     notice = document.querySelector("#notice");
-  let built = false,
-    last = "",
+  const description = notice.textContent;
+  let last = "",
     angle = 0,
     lastId = -1;
+
+  function restoreReference() {
+    stream?.(false);
+    tuned?.set(0);
+    hot?.set(0);
+    kernels?.set(0);
+  }
+
+  function fallback(m, error) {
+    restoreReference();
+    notice.textContent = error.message;
+    if (pass.backend && experimental.has(m)) {
+      // All three modes depend on the same projection pair.
+      for (const name of experimental) {
+        if (!kernels || name === m) mode.querySelector(`[value=${name}]`).disabled = true;
+      }
+    }
+    mode.value = pass.backend ? "on" : "off";
+    return mode.value;
+  }
+
+  async function switchMode(m) {
+    // Both kernel families snapshot the current dispatch list at construction.
+    // Restore it before compiling either one or applying a cached variant.
+    restoreReference();
+    notice.textContent = description;
+    if (m === "fast" || m === "off") return m;
+    mode.disabled = true;
+    try {
+      if (!pass.backend) {
+        note.textContent = "Compiling 451 dispatches…";
+        if (!local) throw Error("Full mode needs a local server.");
+        const check = await fetch("./weights/manifest.json");
+        if (!check.ok)
+          throw Error("Place an authorized model in weights/ and reload.");
+        const model = await NRModel.load(new URL("./weights", location.href).href);
+        await pass.setNetwork(backendBuilder(referenceWgslBackend, model));
+        if (pass.state !== "ready") throw Error(pass.message);
+      }
+      if (!experimental.has(m)) return m;
+      note.textContent = "Preparing experimental kernels…";
+      kernels ??= await projections(pass.backend);
+      if (m === "hot") {
+        hot ??= await hotKernels(pass.backend);
+        hot.set(3);
+      } else if (m === "tuned") {
+        tuned ??= await turboKernels(pass.backend, tunedOptions);
+        stream ??= streamFrames(pass.backend);
+        tuned.set(7);
+        stream(true);
+      }
+      kernels.set(3);
+      return m;
+    } catch (error) {
+      return fallback(m, error);
+    } finally {
+      mode.disabled = false;
+    }
+  }
+
   async function tick() {
     let m = mode.value;
+    if (m !== last) m = await switchMode(m);
     const id = Number(picker.value);
     if (id !== lastId || m !== last) {
       renderer.setSize(
@@ -83,64 +146,20 @@ async function main() {
       last = m;
       lastId = id;
     }
-    if (
-      (m === "on" || m === "split" || m === "matrix" || m === "hot") &&
-      !built
-    ) {
-      note.textContent = "Compiling 451 dispatches…";
-      mode.disabled = true;
-      try {
-        if (!local) throw Error("Full mode needs a local server.");
-        const check = await fetch("./weights/manifest.json");
-        if (!check.ok)
-          throw Error("Place an authorized model in weights/ and reload.");
-        const model = await NRModel.load(
-          new URL("./weights", location.href).href,
-        );
-        await pass.setNetwork(backendBuilder(referenceWgslBackend, model));
-        if (pass.state !== "ready") throw Error(pass.message);
-        built = true;
-      } catch (e) {
-        notice.textContent = e.message;
-        mode.value = "off";
-        m = "off";
-      } finally {
-        mode.disabled = false;
-      }
-    }
-    if ((m === "matrix" || m === "hot") && !kernels) {
-      try {
-        kernels = await projections(pass.backend);
-      } catch (e) {
-        option.disabled = true;
-        notice.textContent = e.message;
-        mode.value = "on";
-        m = "on";
-      }
-    }
-    if (m === "hot" && !hot) {
-      mode.disabled = true;
-      note.textContent = "Compiling experimental FP8 and attention kernels…";
-      try {
-        hot = await hotKernels(pass.backend);
-      } catch (e) {
-        notice.textContent = e.message;
-        hotOption.disabled = true;
-        mode.value = "on";
-        m = "on";
-      } finally {
-        mode.disabled = false;
-      }
-    }
-    if (kernels) kernels.set(m === "matrix" || m === "hot" ? 3 : 0);
-    if (hot) hot.set(m === "hot" ? 3 : 0);
     if (!document.querySelector("input").checked) angle += 0.012;
     pose(id, angle);
     const start = performance.now();
     if (m === "fast") fast.render();
     else {
-      pass.view = m === "matrix" || m === "hot" ? "on" : m;
-      await pass.render();
+      pass.view = experimental.has(m) ? "on" : m;
+      try {
+        await pass.render();
+      } catch (error) {
+        if (!experimental.has(m)) throw error;
+        last = fallback(m, error);
+        pass.resetHistory();
+        return;
+      }
     }
     await device.queue.onSubmittedWorkDone();
     note.textContent =
