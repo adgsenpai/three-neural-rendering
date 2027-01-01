@@ -126,6 +126,7 @@ async function main() {
       sweeps.push({ n, t: Math.round(performance.now()), count: odd.length, odd: odd.slice(0, 4), w: odd.filter((o) => o[6] === "W CHANGED").map((o) => o[1]) }); console.log("sweep", JSON.stringify(sweeps.at(-1)));
     }
   }
+  const phases = q.has("phases");
   const results = [], checks = [];
   for (let id = first; id < first + scenes; id++) {
     const shots = {};
@@ -134,8 +135,18 @@ async function main() {
       for (let i = -5; i < frames; i++) {
         pose(id, 0.25 + i * 0.02);
         const start = performance.now(), stats = await pass.render();
+        const returned = phases ? performance.now() : 0;
         await device.queue.onSubmittedWorkDone();
-        if (i >= 0) results.push({ id, block: b, mode, i, wall: performance.now() - start, gpu: stats.network.gpuMilliseconds });
+        if (i >= 0) {
+          const end = performance.now();
+          const row = { id, block: b, mode, i, wall: end - start, gpu: stats.network.gpuMilliseconds };
+          // Host intervals. GPU execution can overlap pass.render().
+          if (phases) {
+            row.render = returned - start;
+            row.wait = end - returned;
+          }
+          results.push(row);
+        }
         if (b === 0 && i >= 0 && (q.has("every") || i === 0 || i === frames - 1)) (shots[mode] ??= []).push(await picture());
       }
     }
