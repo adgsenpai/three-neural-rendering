@@ -1,6 +1,6 @@
 # Three.js neural rendering lab
 
-[Full network under 20 ms at 512 × 320: third generation kernels](SPEED.md)
+[Third generation kernels and median timings](SPEED.md)
 
 [Paper (PDF)](paper/main.pdf) · [How others integrate neural rendering](RESEARCH.md)
 
@@ -18,7 +18,7 @@
 
 A WebGPU comparison viewer with four procedural scenes. The compact pass fits a small colour and edge model. The full pass runs the community OpenDLSS-NR implementation with a compatible local model. This is independent research by ADGSTUDIOS and has no NVIDIA endorsement.
 
-**The compact pass met 20 ms on the test laptop. The full network missed it on every measured frame.** The two modes perform different work.
+The approximate full turbo network at 512 × 320 had a 19.05 ms frame median. **72 of 80 frames finished below 20 ms.** See the [frame budget analysis](FRAME-BUDGET.md) for missed deadlines, reference image errors and the separate compact benchmark context.
 
 ## Run locally
 

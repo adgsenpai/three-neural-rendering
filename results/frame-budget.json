@@ -1,0 +1,232 @@
+[
+  {
+    "width": 320,
+    "frames": 120,
+    "hits": 98,
+    "remainderMisses": 14,
+    "gpuMisses": 15,
+    "projectedHits": [
+      {
+        "percent": 1,
+        "hits": 99
+      },
+      {
+        "percent": 2,
+        "hits": 100
+      },
+      {
+        "percent": 5,
+        "hits": 100
+      },
+      {
+        "percent": 10,
+        "hits": 103
+      }
+    ],
+    "reductionBoundary95": 1.2356943932154214,
+    "reductionBoundaryAll": 1.8312610684266801,
+    "quality": {
+      "15": {
+        "mae": 1.295035400390625,
+        "peak": 23,
+        "over8Fraction": 0.005747884114583333,
+        "temporalLowerBound": 0.019495849609375
+      },
+      "turbo": {
+        "mae": 1.256470947265625,
+        "peak": 21,
+        "over8Fraction": 0.0053584798177083335,
+        "temporalLowerBound": 0.008021007719494051
+      }
+    },
+    "blocks": [
+      {
+        "id": 0,
+        "block": 0,
+        "hits": 14,
+        "longestMiss": 1,
+        "wall": 16.5,
+        "gpu": 13.230848,
+        "remainder": 3.136863988079071
+      },
+      {
+        "id": 0,
+        "block": 1,
+        "hits": 15,
+        "longestMiss": 0,
+        "wall": 16.19999998807907,
+        "gpu": 13.17936,
+        "remainder": 3.1361279940395352
+      },
+      {
+        "id": 1,
+        "block": 0,
+        "hits": 15,
+        "longestMiss": 0,
+        "wall": 16.400000005960464,
+        "gpu": 13.283264,
+        "remainder": 3.175935988079072
+      },
+      {
+        "id": 1,
+        "block": 1,
+        "hits": 15,
+        "longestMiss": 0,
+        "wall": 17.099999994039536,
+        "gpu": 13.865472,
+        "remainder": 3.1967039940395363
+      },
+      {
+        "id": 2,
+        "block": 0,
+        "hits": 10,
+        "longestMiss": 1,
+        "wall": 19.400000005960464,
+        "gpu": 13.679552,
+        "remainder": 4.420447994039536
+      },
+      {
+        "id": 2,
+        "block": 1,
+        "hits": 14,
+        "longestMiss": 1,
+        "wall": 16.69999998807907,
+        "gpu": 12.935008,
+        "remainder": 3.842688005960465
+      },
+      {
+        "id": 3,
+        "block": 0,
+        "hits": 15,
+        "longestMiss": 0,
+        "wall": 16.200000017881393,
+        "gpu": 13.404928,
+        "remainder": 2.7568640178813926
+      },
+      {
+        "id": 3,
+        "block": 1,
+        "hits": 0,
+        "longestMiss": 15,
+        "wall": 48.5,
+        "gpu": 23.16176,
+        "remainder": 25.30252801192093
+      }
+    ]
+  },
+  {
+    "width": 512,
+    "frames": 80,
+    "hits": 72,
+    "remainderMisses": 0,
+    "gpuMisses": 0,
+    "projectedHits": [
+      {
+        "percent": 1,
+        "hits": 74
+      },
+      {
+        "percent": 2,
+        "hits": 76
+      },
+      {
+        "percent": 5,
+        "hits": 79
+      },
+      {
+        "percent": 10,
+        "hits": 79
+      }
+    ],
+    "reductionBoundary95": 0.012481202563880736,
+    "reductionBoundaryAll": 0.10469946959938066,
+    "quality": {
+      "15": {
+        "mae": 1.307372029622396,
+        "peak": 22,
+        "over8Fraction": 0.009910074869791667,
+        "temporalLowerBound": 0.02397031430844907
+      },
+      "turbo": {
+        "mae": 1.1616785685221356,
+        "peak": 22,
+        "over8Fraction": 0.007686614990234375,
+        "temporalLowerBound": 0.010818029333043988
+      }
+    },
+    "blocks": [
+      {
+        "id": 0,
+        "block": 0,
+        "hits": 10,
+        "longestMiss": 0,
+        "wall": 18.05000001192093,
+        "gpu": 15.963408000000001,
+        "remainder": 2.2543040149011615
+      },
+      {
+        "id": 0,
+        "block": 1,
+        "hits": 10,
+        "longestMiss": 0,
+        "wall": 18.850000008940697,
+        "gpu": 16.235328,
+        "remainder": 2.6170239940395366
+      },
+      {
+        "id": 1,
+        "block": 0,
+        "hits": 10,
+        "longestMiss": 0,
+        "wall": 18.900000005960464,
+        "gpu": 15.84192,
+        "remainder": 3.0695360000000003
+      },
+      {
+        "id": 1,
+        "block": 1,
+        "hits": 9,
+        "longestMiss": 1,
+        "wall": 19.299999997019768,
+        "gpu": 16.117136000000002,
+        "remainder": 2.9663040149011604
+      },
+      {
+        "id": 2,
+        "block": 0,
+        "hits": 9,
+        "longestMiss": 1,
+        "wall": 18.850000008940697,
+        "gpu": 15.750128,
+        "remainder": 3.028288005960464
+      },
+      {
+        "id": 2,
+        "block": 1,
+        "hits": 7,
+        "longestMiss": 2,
+        "wall": 19.350000008940697,
+        "gpu": 16.108912,
+        "remainder": 3.3189600089406976
+      },
+      {
+        "id": 3,
+        "block": 0,
+        "hits": 9,
+        "longestMiss": 1,
+        "wall": 19,
+        "gpu": 15.832128,
+        "remainder": 3.2225279999999996
+      },
+      {
+        "id": 3,
+        "block": 1,
+        "hits": 8,
+        "longestMiss": 2,
+        "wall": 19.69999998807907,
+        "gpu": 16.238992,
+        "remainder": 3.2485600029802324
+      }
+    ]
+  }
+]
