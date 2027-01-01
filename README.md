@@ -1,5 +1,7 @@
 # Three.js neural rendering lab
 
+[Fused FP8 expansion and contraction at 640 × 384](FUSION.md)
+
 [FP8 expansion tile comparison at 640 × 384](EXPAND.md)
 
 [640 × 384 window attention and FP8 comparison](ISOLATE.md)

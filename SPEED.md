@@ -57,7 +57,7 @@ These rows come from separate short runs, so they do not add up exactly. The cos
 ## Not tested
 
 - Lower internal size with guided upsampling as a speed option. That is a different amount of work.
-- Fusing expand and contract projections into one dispatch. Many small dispatches now take 10 to 20 µs each, so this is the next thing to try.
+- Fusion beyond the [ten tested 32-channel pairs](FUSION.md).
 - Other GPUs, a visible browser window, sizes above 640 × 384, long thermal runs, and perceptual flicker. See [640 × 384 temporal measurements](WIDE.md). Above 128 global tokens the old global attention is used.
 
 ## Run it

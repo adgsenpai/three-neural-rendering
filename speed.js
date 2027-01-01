@@ -38,6 +38,10 @@ async function main() {
   const variants = modes.filter(m => m.startsWith("turbo"))
     .map(m => m === "turbo-stream" || maskFor.has(m) ? "turbo" : m);
   for (const m of new Set(variants)) {
+    if (m === "turbo-fused32") {
+      turbos[m] = await turboKernels(backend, { fuse32: true });
+      continue;
+    }
     // Change only the ten non-residual K32 N128 FP8 expansions.
     const expansion = m.match(/^turbo-expand-([24])$/);
     if (expansion) {

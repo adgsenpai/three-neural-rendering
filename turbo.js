@@ -382,7 +382,7 @@ export function streamFrames(backend) {
 }
 
 const caches = new WeakMap();
-export async function turboKernels(backend, { tile = tiling, kinds = ["gemm_fp8", "window_attend", "vit_attend", "downsample", "upsample_residual", "post_blend"] } = {}) {
+export async function turboKernels(backend, { fuse32 = false, tile = tiling, kinds = ["gemm_fp8", "window_attend", "vit_attend", "downsample", "upsample_residual", "post_blend"] } = {}) {
   const net = backend.network, d = net.device;
   if (!caches.has(d)) caches.set(d, new Map());
   const cache = caches.get(d);
@@ -418,6 +418,7 @@ export async function turboKernels(backend, { tile = tiling, kinds = ["gemm_fp8"
     d.queue.submit([encoder.finish()]);
     return buffer;
   };
+  const expanded = new Map();
   const items = (await Promise.all(
     net.recorder.passes.filter((i) => kinds.includes(i.entryPoint)).map(async (item) => {
       let b = item.buffers; const p = net.recorder.params[item.index];
@@ -429,6 +430,7 @@ export async function turboKernels(backend, { tile = tiling, kinds = ["gemm_fp8"
         const weights = await derive(`${id(b[1])}/${o.offset}/${o.aux}/${size}`, size, EXPAND,
           { K: o.K, N: o.N, BATCHES: o.batches, OFFSET: o.offset, AUX: o.aux, AUXN: auxN, CH: o.ch }, b[1], Math.ceil(size / 1024));
         const { offset, aux, ch, ...shape } = o;
+        if (fuse32) expanded.set(item, weights);
         const pipeline = await compile(gemmCode(shape)), tiles = Math.ceil(o.rows / o.R);
         return { item, kind: 1, pipeline, x: (o.N / o.C) * o.batches, y: Math.min(tiles, 65535), z: Math.ceil(tiles / 65535),
           bind: group(pipeline, [b[0], weights, b[2], b[3], b[7], o.silu && !o.math ? b[5] : null]) };
@@ -457,6 +459,29 @@ export async function turboKernels(backend, { tile = tiling, kinds = ["gemm_fp8"
         bind: group(pipeline, [b[1], b[2], prior, b[6]]) };
     }),
   )).filter(Boolean);
+  if (fuse32) {
+    const rec = net.recorder;
+    let pairs = 0;
+    for (const x of items) {
+      if (x.kind !== 1) continue;
+      const b = x.item, a = rec.passes[rec.passes.indexOf(b)-1];
+      if (!expanded.has(a) || a.buffers[2] !== b.buffers[0]) continue;
+      const u = shapeOf(rec.params[a.index],a), v = shapeOf(rec.params[b.index],b);
+      if (u.K !== 32 || u.N !== 128 || v.K !== 128 || v.N !== 32 ||
+          u.inCh !== 32 || u.outCh !== 128 || v.inCh !== 128 || v.outCh !== 32 ||
+          u.rows !== v.rows || u.rows % 16 || u.rows/16 > 65535 ||
+          u.batches !== 1 || v.batches !== 1 || !u.silu || v.silu ||
+          u.residual || !v.residual || u.output !== "e4" || v.output !== "dual" ||
+          u.partition || v.partition) continue;
+      const pipeline = await compile(fused32Code(v.residual));
+      const bind = group(pipeline, [a.buffers[0], expanded.get(a), expanded.get(b),
+        a.buffers[5], b.buffers[3], b.buffers[2], b.buffers[7]]);
+      Object.assign(x, { pipeline, bind, skip:a, x:1, y:u.rows/16, z:1 });
+      pairs++;
+    }
+    if (!pairs) throw Error("No eligible FP8 pairs");
+    console.log("Fused FP8 pairs", pairs);
+  }
   const base = new Map(items.map((x) => [x.item, { pipeline: x.item.pipeline, bindGroup: x.item.bindGroup, x: x.item.x, y: x.item.y, z: x.item.z }]));
   // Our bind groups carry no dynamic offset.
   const recorder = net.recorder;
@@ -491,4 +516,62 @@ export async function turboKernels(backend, { tile = tiling, kinds = ["gemm_fp8"
     },
     destroy() { for (const b of owned.values()) b.destroy(); owned.clear(); },
   };
+}
+
+// Two subgroups expand 16 rows, round through the same SiLU table, then contract.
+function fused32Code(residual) {
+  return HEAD + QUANT + UNPACK + `
+@group(0) @binding(0) var<storage,read> x:array<u32>;
+@group(0) @binding(1) var<storage,read> up:array<f16>;
+@group(0) @binding(2) var<storage,read> down:array<f16>;
+@group(0) @binding(3) var<storage,read> table:array<u32>;
+@group(0) @binding(4) var<storage,read> skip:array<u32>;
+@group(0) @binding(5) var<storage,read_write> y:array<u32>;
+@group(0) @binding(6) var<storage,read_write> raw:array<u32>;
+var<workgroup> a:array<f16,512>;
+var<workgroup> t:array<f16,2048>;
+fn look(h:u32)->u32{return (table[h>>2u]>>((h&3u)*8u))&255u;}
+@compute @workgroup_size(64) fn main(@builtin(workgroup_id) g:vec3u,
+ @builtin(local_invocation_index) lane:u32,@builtin(subgroup_id) warp:u32){
+ let start=g.y*128u;
+ for(var i=lane;i<128u;i+=64u){
+  let v=unpack(x[start+i]); let p=i*4u;
+  a[p]=v.x; a[p+1u]=v.y; a[p+2u]=v.z; a[p+3u]=v.w;
+ }
+ workgroupBarrier();
+ ${range(4).map(j=>'var s'+j+'=A();').join('\n')}
+ for(var k=0u;k<32u;k+=16u){
+  let l=subgroupMatrixLoad<L>(&a,k,false,32u);
+  ${range(4).map(j=>`s${j}=subgroupMatrixMultiplyAccumulate(l,subgroupMatrixLoad<R>(&up,warp*2048u+${512*j}u+k*16u,false,16u),s${j});`).join('\n')}
+ }
+ ${range(4).map(j=>`subgroupMatrixStore(&t,warp*64u+${16*j}u,s${j},false,128u);`).join('\n')}
+ workgroupBarrier();
+ for(var p=lane*4u;p<2048u;p+=256u){
+  let u=bitcast<vec2u>(vec4h(t[p],t[p+1u],t[p+2u],t[p+3u]));
+  let v=unpack(look(u.x&65535u)|(look(u.x>>16u)<<8u)|(look(u.y&65535u)<<16u)|(look(u.y>>16u)<<24u));
+  t[p]=v.x; t[p+1u]=v.y; t[p+2u]=v.z; t[p+3u]=v.w;
+ }
+ for(var i=lane;i<128u;i+=64u){
+  let q=(start+i)*2u; let p=i*4u; let s=4096u+p%32u;
+  let h=${residual === "e4" ? "unpack(skip[start+i])*256.0h" : "vec4h(bitcast<vec2h>(skip[q]),bitcast<vec2h>(skip[q+1u]))"};
+  let v=vec4h(vec4f(h)*vec4f(vec4h(down[s],down[s+1u],down[s+2u],down[s+3u])));
+  a[p]=v.x; a[p+1u]=v.y; a[p+2u]=v.z; a[p+3u]=v.w;
+ }
+ workgroupBarrier();
+ var acc=subgroupMatrixLoad<A>(&a,warp*16u,false,32u);
+ for(var k=0u;k<128u;k+=16u){
+  let l=subgroupMatrixLoad<L>(&t,k,false,128u);
+  let r=subgroupMatrixLoad<R>(&down,warp*2048u+k*16u,false,16u);
+  acc=subgroupMatrixMultiplyAccumulate(l,r,acc);
+ }
+ workgroupBarrier();
+ subgroupMatrixStore(&a,warp*16u,acc,false,32u);
+ workgroupBarrier();
+ for(var i=lane;i<128u;i+=64u){
+  let p=i*4u; let q=(start+i)*2u;
+  let h=vec4h(a[p],a[p+1u],a[p+2u],a[p+3u]);
+  y[start+i]=e4(vec4f(h));
+  raw[q]=bitcast<u32>(h.xy); raw[q+1u]=bitcast<u32>(h.zw);
+ }
+}`;
 }
