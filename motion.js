@@ -1,3 +1,4 @@
+import { sequenceMeter } from "./sequence.js";
 import * as retain from "./retain.js";
 import { hotKernels } from "./hot.js";
 import * as T from "three/webgpu";
@@ -52,6 +53,7 @@ async function main() {
 
   const backend = pass.backend,
     net = backend.network;
+  const sequence = new URLSearchParams(location.search).has("sequence");
   const trial = new URLSearchParams(location.search).has("retain");
   const hot = await hotKernels(backend),
     edges = await projections(backend);
@@ -84,6 +86,7 @@ async function main() {
     ).slice();
   }
   for (let id = 0; id < 4; id++) {
+    const compare = sequence ? sequenceMeter(width, height) : null;
     const frames = [],
       checks = [],
       refs = new Map();
@@ -99,17 +102,20 @@ async function main() {
         const start = performance.now();
         const stats = await pass.render();
         await device.queue.onSubmittedWorkDone();
-        if (i >= 0)
+        if (!sequence && i >= 0)
           frames.push({
             mask,
             i,
             wall: performance.now() - start,
             gpu: stats.network.gpuMilliseconds,
           });
-        if ([0, 14, 29].includes(i)) {
+        if (sequence ? i >= 0 : [0, 14, 29].includes(i)) {
           const pixels = await picture();
           if (mask === order[0]) refs.set(i, pixels);
-          else {
+          else if (sequence) {
+            checks.push(compare(refs.get(i), pixels));
+            refs.delete(i);
+          } else {
             let max = 0,
               total = 0,
               changed = 0;
@@ -127,9 +133,9 @@ async function main() {
     }
     if (errors.length) throw Error(errors[0]);
     console.log(id, JSON.stringify(checks));
-    results.push({ id, frames, checks });
+    results.push({ id, frames, checks, order });
   }
   target.dispose();
   pass.dispose();
-  return { setupMs, results, width, height, trial };
+  return { setupMs, results, width, height, trial, sequence };
 }

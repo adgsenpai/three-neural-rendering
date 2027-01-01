@@ -9,10 +9,11 @@
     "full": "mkdir -p pairs && node suite.mjs",
     "compact": "node compactrun.mjs && python3 metrics.py",
     "matrix": "node matrix.mjs",
-    "test": "node verify.mjs && node verify-projections.mjs && node verify-hot.mjs && node verify-motion.mjs",
+    "test": "node verify.mjs && node verify-projections.mjs && node verify-hot.mjs && node verify-motion.mjs && node verify-sequence.mjs",
     "projections": "node experiment.mjs",
     "temporal": "node temporal.mjs",
     "hot": "node hotbench.mjs",
+    "sequence": "node motion.mjs --sequence",
     "motion": "node motion.mjs",
     "retain": "node motion.mjs --retain",
     "test:retain": "node verify-retain.mjs"

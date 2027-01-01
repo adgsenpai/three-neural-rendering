@@ -19,3 +19,5 @@ __pycache__/
 /hotbench.json
 /motion.json
 /retain-motion.json
+/sequence.json
+/retain-sequence.json

@@ -1,5 +1,7 @@
 # Three.js neural rendering lab
 
+[Adjacent-frame RGB error experiment](SEQUENCE.md)
+
 [FP8 accumulator experiment and CPU trace](ACCUMULATOR.md)
 
 [Latest FP8 and window attention benchmarks](ACCELERATION.md)

@@ -10,7 +10,11 @@ const {
   format: "esm",
 });
 const trial = process.argv.includes("--retain");
-const url = trial ? "http://127.0.0.1/?retain" : "http://127.0.0.1/";
+const sequence = process.argv.includes("--sequence");
+const page = new URL("http://127.0.0.1/");
+if (trial) page.searchParams.set("retain", "1");
+if (sequence) page.searchParams.set("sequence", "1");
+const url = page.href;
 const b = await launch();
 try {
   const p = await b.newPage();
@@ -37,7 +41,7 @@ try {
 
   assertMode(out);
   writeFileSync(
-    trial ? "retain-motion.json" : "motion.json",
+    (trial ? "retain-" : "") + (sequence ? "sequence.json" : "motion.json"),
     JSON.stringify(out, null, 2),
   );
 } finally {
@@ -46,6 +50,26 @@ try {
 
 function assertMode(out) {
   if (out.trial !== trial) throw Error("Unexpected benchmark mode");
+  if (out.sequence !== sequence || out.results.length !== 4)
+    throw Error("Incomplete scene set");
+  if (sequence) {
+    for (const [id, scene] of out.results.entries()) {
+      const expected = trial ? (id % 2 ? [15, 7] : [7, 15]) : [0, 7];
+      if (scene.id !== id || String(scene.order) !== String(expected) ||
+          scene.frames.length || scene.checks.length !== 30)
+        throw Error("Invalid sequence");
+      for (const [i, c] of scene.checks.entries()) {
+        if (c.i !== i || !Number.isFinite(c.mae) ||
+            (i === 0 ? c.temporal !== null : !Number.isFinite(c.temporal?.mae)))
+          throw Error("Invalid residual sample");
+      }
+      const steps = scene.checks.slice(1).map(c => c.temporal.mae);
+      console.log("scene", id, "mean temporal MAE",
+        steps.reduce((a, b) => a + b, 0) / steps.length,
+        "peak RGB error", Math.max(...scene.checks.map(c => c.max)));
+    }
+    return;
+  }
   if (!trial) return;
   for (const s of out.results) {
     for (const mask of [7, 15]) {
