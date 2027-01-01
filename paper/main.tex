@@ -259,9 +259,9 @@ Resolution & $n$ & Median (ms) & p95 (ms) & Max (ms) & At or over \BUDGET\ms \\
 
 The compact shader never reached \BUDGET\ms{} in \CompactFrames{} frames; its slowest took \CompactMax\ms{} (Table~\ref{tab:compact}). Its error against the full network is \FitMinRatio{} to \FitMaxRatio{} times lower than that of the unprocessed image (Table~\ref{tab:full}). This means that much of the network's effect on these plain scenes is a local change of tone. It does not mean that the shader replaces the network. It sees five pixels, and has no history, no knowledge of materials and no generative ability (Figure~\ref{fig:images}).
 
-\subsection{Where further gains may come from}
+\subsection{Retained accumulators}
 
-A microbenchmark of a $256\times256$ half-precision product took between \MatrixMin\ms{} and \MatrixMax\ms, which shows that the hardware path is fast when buffers are reused. A static trace suggests one remaining overhead. Of the \FPCalls{} FP8 dispatches, \TileSelected{} write their running sums to workgroup memory between tiles. Keeping the sums in a subgroup matrix would more than halve that traffic (Table~\ref{tab:tiles}). These are counted accesses, and not measured time.
+A static trace suggested one remaining overhead. Of the \FPCalls{} FP8 dispatches, \TileSelected{} write their running sums to workgroup memory between tiles. Keeping the sums in a subgroup matrix would more than halve that traffic (Table~\ref{tab:tiles}). These are counted accesses, and not measured time.
 
 \begin{table}[!htbp]
 \centering\small
@@ -271,6 +271,19 @@ A microbenchmark of a $256\times256$ half-precision product took between \Matrix
 Resolution & Current (GB) & Candidate (GB) & Reduction & Barriers removed \\
 \midrule
 \rows{generated/tiles}\bottomrule
+\end{tabular}
+\end{table}
+
+A paired GPU run then tested the change (Table~\ref{tab:retain}). The median frame time fell by \RetainSaving\%, and the median improved in all four scenes. The order of the two modes alternated between scenes. In a separate replay, all \RetainImages{} pairs of displayed RGB images were identical. The gain is much smaller than the reduction in counted traffic, so traffic counts alone are a poor guide to speed. This test was made at $320\times320$ only.
+
+\begin{table}[!htbp]
+\centering\small
+\caption{Retaining accumulators, at $320\times320$ with history kept. Times in ms.}\label{tab:retain}
+\begin{tabular}{@{}lrrrrr@{}}
+\toprule
+Path & $n$ & GPU median & Frame median & Frame p95 & Under \BUDGET\ms \\
+\midrule
+\rows{generated/retain}\bottomrule
 \end{tabular}
 \end{table}
 
