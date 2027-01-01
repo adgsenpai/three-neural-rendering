@@ -1,5 +1,7 @@
 # Three.js neural rendering lab
 
+[Color and motion differences before inference](INPUTS.md)
+
 [Box instancing and deadline misses](BOXES.md)
 
 [Streamed network GPU timestamps and frame deadlines](DEFERRED.md)

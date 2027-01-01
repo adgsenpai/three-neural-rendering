@@ -1,3 +1,4 @@
+import { inputDiff } from "./input-diff.js";
 import { sequenceMeter } from "./sequence.js";
 // Paired timing of the full network with interchangeable kernels. Options come from the page address.
 import * as T from "three/webgpu";
@@ -136,6 +137,11 @@ async function main() {
   }
   // Reserve one query pair per measured frame. Resolve only after the last scene.
   const deferred = q.has("deferred");
+  const inspect = q.has("inputs");
+  if (inspect && (!toggleBoxes || !q.has("every") || width % 32 ||
+      modes.join() !== "turbo-fused32-stream,turbo-fused32-boxes-stream" ||
+      frames * width * height > 5000000))
+    throw Error("Use paired boxes, --every 1 and aligned, bounded input capture");
   const phases = q.has("phases") || deferred;
   const count = 2 * frames * blocks * scenes * modes.length;
   if (deferred && (count < 2 || count > 4096 || !Number.isInteger(count) ||
@@ -144,7 +150,7 @@ async function main() {
   const querySet = deferred ? device.createQuerySet({ type: "timestamp", count }) : null;
   const results = [], checks = [];
   for (let id = first; id < first + scenes; id++) {
-    const shots = {};
+    const shots = {}, inputs = [];
     for (let b = 0; b < blocks; b++) for (const mode of (b + id) % 2 ? [...modes].reverse() : modes) {
       set(mode); pose(id, 0.15); await pass.render(); pass.resetHistory(); pass.frameIndex = 0;
       for (let i = -5; i < frames; i++) {
@@ -170,6 +176,19 @@ async function main() {
           if (querySet) delete net.recorder.frameTimestamps;
           results.push(row);
         }
+        if (inspect && b === 0 && i >= 0) {
+          const read = async index => {
+            const raw = await renderer.readRenderTargetPixelsAsync(pass.renderTarget, 0, 0, width, height, index);
+            if (raw.byteLength !== width * height * 8) throw Error("Unexpected MRT layout");
+            return new Uint16Array(raw.buffer, raw.byteOffset, width * height * 4).slice();
+          };
+          const rgb = await read(0), velocity = await read(1);
+          if (mode === modes[0]) inputs.push({ rgb, velocity });
+          else inputs[i] = {
+            rgb: inputDiff(inputs[i].rgb, rgb, 3),
+            velocity: inputDiff(inputs[i].velocity, velocity, 2),
+          };
+        }
         if (b === 0 && i >= 0 && (q.has("every") || i === 0 || i === frames - 1)) (shots[mode] ??= []).push(await picture());
       }
     }
@@ -180,6 +199,7 @@ async function main() {
         const base = shots[ref][n];
         const row = { id, mode, ref, frame: meter ? n : n ? frames - 1 : 0, ...compare(s, base) };
         if (meter) row.temporal = meter(base, s).temporal;
+        if (inspect) row.inputs = inputs[n];
         checks.push(row);
       });
     }
