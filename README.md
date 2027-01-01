@@ -1,5 +1,7 @@
 # Three.js neural rendering lab
 
+[Paper (PDF)](paper/main.pdf) · [How others integrate neural rendering](RESEARCH.md)
+
 [RTX 5060 paired FP8 timings and temporal replay](PAIRED.md)
 
 [Adjacent-frame RGB error experiment](SEQUENCE.md)
