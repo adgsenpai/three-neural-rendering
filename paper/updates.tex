@@ -101,8 +101,11 @@ Scene & Control median (ms) & Tuned median (ms) & Tuned p95 (ms) & Under \BUDGET
 \paragraph{Why late frames remain.}
 In run~A, even the slowest tuned network interval was \MaxNetwork\ms. Yet \LateCount{} frames missed the deadline (Figure~\ref{fig:deadline}), concentrated in the relief and radial fins scenes (Table~\ref{tab:scenes}). For the \OnTimeCount{} on-time frames, the median network time was \OnTimeGPU\ms{} and the median of the per-frame remainder, wall time minus network time, was \OnTimeRest\ms. For late frames the corresponding values were \LateGPU\ms{} and \LateRest\ms. The remainder includes other GPU work, submission and callback latency. Overlap prevents attributing it to a single cause.
 
+\paragraph{Newer control.}
+A subsequent revision (\texttt{6c00077}) padded the score rows in twelve more passes at one-eighth resolution. In a separate $640\times384$ comparison with eight alternating blocks of ten timed frames per scene, the median fell from \EighthMedian\ms{} with that control to \ShortMedian\ms{} with Tuned. The count below budget rose from \EighthHits{} to \ShortHits{} of 320. All 40 RGB pairs matched. We keep this run separate because the control and block length changed.
+
 \paragraph{Numerical agreement.}
-All \Captures{} captured RGB pairs and \Transitions{} adjacent transitions agreed exactly between the control and tuned paths. A separate three-round repeat check found zero discrepancies in \Repeats{} comparisons against the first round. These tests cover displayed 8-bit RGB and leave internal tensor equivalence open.
+In the three primary trials all \Captures{} captured RGB pairs and \Transitions{} adjacent transitions agreed exactly between the control and tuned paths. A separate three-round repeat check found zero discrepancies in \Repeats{} comparisons against the first round. These tests cover displayed 8-bit RGB and leave internal tensor equivalence open.
 
 In a separate $640\times384$ replay against the original arithmetic, the same 20 poses per scene gave a mean absolute RGB error of \SpatialMean{} levels and a peak of \SpatialPeak. Let $e_t$ denote tuned minus reference RGB at fixed screen coordinates. Over 76 transitions the mean of $|e_t-e_{t-1}|$ was \AdjacentMean{} and its peak was \AdjacentPeak. This measures changes in signed error on a 0--255 scale. Moving edges contribute even without visible flicker.
 

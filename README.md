@@ -2,10 +2,12 @@
 
 [Updated paper (PDF)](paper/main.pdf) · [Tuned renderer and reproduction commands](TUNING.md) · [Raw results](results/)
 
-On an RTX 5060 Laptop GPU, the opt-in **Full · Tuned** renderer reduced median frame time from **18.20 to 14.80 ms at 512 × 320** and from **25.10 to 19.70 ms at 640 × 384** in paired four-scene trials. A second 640 × 384 run fell from 22.00 to 17.05 ms. The two larger trials finished 191 and 310 of 320 frames below 20 ms, respectively. The control was the previous accelerated implementation. Both paths approximate the original network. [Results and limitations](TUNING.md)
+On an RTX 5060 Laptop GPU, the opt-in **Full · Tuned** renderer reduced median frame time from **18.20 to 14.80 ms at 512 × 320** and from **25.10 to 19.70 ms at 640 × 384** in paired four-scene trials. A second 640 × 384 run fell from 22.00 to 17.05 ms. The two larger trials finished 191 and 310 of 320 frames below 20 ms, respectively. The control used score padding through quarter resolution. Against the newer eighth-resolution control, Tuned reduced the median from 23.70 to 18.90 ms at 640 × 384. Both paths approximate the original network. [Results and limitations](TUNING.md)
 
 <details>
 <summary>Earlier experiments</summary>
+
+[Eighth-resolution attention at 640 × 384](PADEIGHTH.md)
 
 [Quarter-resolution attention at 640 × 384](PADQUARTER.md)
 

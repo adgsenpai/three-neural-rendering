@@ -61,6 +61,7 @@ async function main() {
         "-pad": { padScores: true },
         "-padhalf": { padScores: true, padHalf: true },
         "-padquarter": { padScores: true, padHalf: true, padQuarter: true },
+        "-padeighth": { padScores: true, padHalf: true, padQuarter: true, padEighth: true },
         "-padall": { padAll: true },
         "-padqkv": padded,
         "-fusionpitch": { ...padded, padFusion: true },

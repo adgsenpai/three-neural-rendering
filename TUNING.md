@@ -14,6 +14,10 @@ Each row compares 320 timed frames per mode, evenly split among four scenes. Tim
 
 Tuned lowered the median in all 48 matched scene and block pairs. Absolute times varied substantially across sessions with unlocked GPU clocks. In trial A the slowest network interval was 18.06 ms. Of 129 late frames, 95 came from relief and radial fins. The median time outside the network rose from 3.28 ms on early frames to 4.42 ms on late frames. This includes other GPU work, submission and the queue callback.
 
+## Comparison with the newer eighth-resolution control
+
+A [subsequent change](PADEIGHTH.md) extended padding to twelve more attention passes. We compared it directly with Tuned in a separate [four-scene trial](results/eighth-tuned-640.json), using eight blocks of ten timed poses per scene and mode. At 640 × 384 the frame median fell from 23.70 to 18.90 ms (20.3%), p95 from 26.70 to 21.00 ms and network median from 20.30 to 15.71 ms. The number of complete frames below 20 ms rose from 0 to 260 out of 320. All 40 paired images and 36 adjacent changes matched. The starting kernel and block length differ from trials A and B.
+
 ## Which changes helped?
 
 We tested seven cumulative configurations on the rotating relief scene. Each configuration took each position once across seven timed blocks of 12 frames. The table reports the medians from the intact network and complete frame. Individual dispatch profiles are instrumented separately. [Raw layout trial](results/layout-640.json) · [Online research and source links](RESEARCH.md)
@@ -38,12 +42,13 @@ Against the [original arithmetic](results/tuned-reference-640.json), 80 addition
 
 ## Reproduction
 
-We used Ubuntu, Chrome 157.0.8103.38 in headless Vulkan mode, driver 615.71.09, Three.js 0.186.0 and upstream caaf519ff0c8c872a6d7c02d73b5509b14276651. Use the [standard setup](README.md) and run each command separately. All measurements below use the same four scenes except the seven-layout trial. The last command captures images only for comparison. All five commands write JSON in the project root.
+We used Ubuntu, Chrome 157.0.8103.38 in headless Vulkan mode, driver 615.71.09, Three.js 0.186.0 and upstream caaf519ff0c8c872a6d7c02d73b5509b14276651. Use the [standard setup](README.md) and run each command separately. All measurements below use the same four scenes except the seven-layout trial. The last command captures images only for comparison. All six commands write JSON in the project root.
 
 ```sh
 node speed.mjs --width 512 --height 320 --scenes 4 --blocks 5 --frames 20 --repeat 3 --profile 1 --modes turbo-fused32-padquarter-stream,turbo-fused32-tuned-stream --every 1 --deferred 1 --out tuned-512
 node speed.mjs --width 640 --height 384 --scenes 4 --blocks 5 --frames 20 --repeat 3 --profile 1 --modes turbo-fused32-padquarter-stream,turbo-fused32-tuned-stream --every 1 --deferred 1 --out tuned-640
 node speed.mjs --width 640 --height 384 --scenes 4 --blocks 5 --frames 20 --repeat 3 --profile 1 --modes turbo-fused32-tuned-stream,turbo-fused32-padquarter-stream --every 1 --deferred 1 --out replicate-640
+node speed.mjs --width 640 --height 384 --scenes 4 --blocks 9 --frames 10 --profile 1 --modes turbo-fused32-padeighth-stream,turbo-fused32-tuned-stream --every 1 --deferred 1 --out eighth-tuned-640
 node speed.mjs --width 640 --height 384 --first 2 --scenes 1 --blocks 8 --frames 12 --profile 1 --rotate 1 --modes turbo-fused32-padquarter-stream,turbo-fused32-padall-stream,turbo-fused32-padqkv-stream,turbo-fused32-fusionpitch-stream,turbo-fused32-pfull-stream,turbo-fused32-retile-stream,turbo-fused32-tuned-stream --every 1 --deferred 1 --out layout-640
 node speed.mjs --width 640 --height 384 --modes 0,turbo-fused32-tuned-stream --blocks 1 --frames 20 --every 1 --out tuned-reference-640
 ```

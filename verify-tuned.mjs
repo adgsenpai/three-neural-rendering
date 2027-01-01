@@ -37,21 +37,23 @@ const series = [
   { file: "tuned-512", size: [512, 320] },
   { file: "tuned-640", size: [640, 384] },
   { file: "replicate-640", size: [640, 384], reverse: true },
+  { file: "eighth-tuned-640", size: [640, 384], short: true },
   { file: "layout-640", size: [640, 384], ablation: true },
 ];
-for (const { file, size, ablation, reverse } of series) {
+for (const { file, size, ablation, reverse, short } of series) {
   const data = JSON.parse(readFileSync(`results/${file}.json`));
   const names = ablation ? ["padquarter", "padall", "padqkv", "fusionpitch", "pfull", "retile", "tuned"] : ["padquarter", "tuned"];
+  if (short) names[0] = "padeighth";
   const order = modes(names);
   if (reverse) order.reverse();
   const scenes = ablation ? [2] : [0, 1, 2, 3];
-  const blocks = ablation ? names.length + 1 : 5;
-  const frames = ablation ? 12 : 20;
+  const blocks = ablation ? names.length + 1 : short ? 9 : 5;
+  const frames = ablation ? 12 : short ? 10 : 20;
   const poses = Array.from({ length: frames }, (_, i) => i);
   assert.deepEqual([data.width, data.height], size);
   assert.deepEqual(data.info.full, size);
   assert.deepEqual(data.modes, order);
-  assert.deepEqual(data.repeats, { frames: ablation ? 0 : 320, odd: [] });
+  assert.deepEqual(data.repeats, { frames: ablation || short ? 0 : 320, odd: [] });
   assert.equal(data.results.length, scenes.length * blocks * order.length * frames);
   assert.equal(data.checks.length, scenes.length * frames * order.length * (order.length - 1) / 2);
   for (const id of scenes) {

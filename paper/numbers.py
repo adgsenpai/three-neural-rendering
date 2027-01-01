@@ -289,6 +289,16 @@ put("Repeats", repeats)
 table("tuned", summary)
 table("scenes", scenes)
 
+# Follow-up on the newer eighth-resolution control with shorter blocks.
+short = load("eighth-tuned-640")
+assert short["modes"] == ["turbo-fused32-padeighth-stream", tuned]
+for mode, label in zip(short["modes"], ["Eighth", "Short"]):
+    wall = series(timed(short, mode), "wall")
+    assert len(wall) == 320
+    put(label + "Median", median(wall), 2)
+    put(label + "Hits", sum(t < BUDGET for t in wall))
+assert len(short["checks"]) == 40 and all(c["changed"] == 0 for c in short["checks"])
+
 # 10. Each layout occupies every ordinal position once in the timed blocks.
 trial = load("layout-640")
 rows = []
