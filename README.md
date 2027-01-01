@@ -1,5 +1,7 @@
 # Three.js neural rendering lab
 
+[History reset after a motion change](RESET.md)
+
 [Single-frame motion and temporal stability](PULSE.md)
 
 [Color and motion replay](SWAP.md)
