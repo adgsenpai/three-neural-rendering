@@ -52,12 +52,13 @@ async function main() {
   const variants = modes.filter(m => m.startsWith("turbo"))
     .map(family);
   for (const m of new Set(variants)) {
-    if (/^turbo-fused32(?:-split|-pad|-padhalf|-padquarter)?$/.test(m)) {
+    const depth = ["pad", "padhalf", "padquarter", "padeighth"]
+      .findIndex(suffix => m === "turbo-fused32-" + suffix);
+    if (m === "turbo-fused32" || m === "turbo-fused32-split" || depth >= 0) {
       turbos[m] = await turboKernels(backend, {
         fuse32: true, splitOutput: m.endsWith("-split"),
-        padScores: m.startsWith("turbo-fused32-pad"),
-        padHalf: m.endsWith("-padhalf") || m.endsWith("-padquarter"),
-        padQuarter: m.endsWith("-padquarter")
+        padScores: depth >= 0, padHalf: depth >= 1,
+        padQuarter: depth >= 2, padEighth: depth >= 3
       });
       continue;
     }
