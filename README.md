@@ -1,5 +1,7 @@
 # Three.js neural rendering lab
 
+[Box instancing and deadline misses](BOXES.md)
+
 [Streamed network GPU timestamps and frame deadlines](DEFERRED.md)
 
 [Where streamed frames exceeded 20 ms](PHASES.md)

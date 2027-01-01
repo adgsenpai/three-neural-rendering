@@ -18,7 +18,7 @@ async function main() {
   const errors = []; device.addEventListener("uncapturederror", (e) => errors.push(e.error.message));
   const check = () => { if (errors.length) throw Error(errors[0]); };
   document.body.append(renderer.domElement);
-  const { scene, camera, pose } = setup(), model = await NRModel.load(location.origin + "/weights");
+  const { scene, camera, pose, boxInstancing } = setup(), model = await NRModel.load(location.origin + "/weights");
   renderer.setSize(width, height); camera.aspect = width / height; camera.updateProjectionMatrix();
   const pass = new DlssNrPass({ renderer, scene, camera, width, height, view: "on" });
   pass.setSettings({ intensity: 0.35 });
@@ -36,7 +36,14 @@ async function main() {
   if (!Number.isInteger(first) || first < 0 || first + scenes > 4)
     throw Error("Invalid scene range");
   // Resolve the same kernel family during compilation and each mode switch.
-  const family = m => maskFor.has(m) ? "turbo" : m.replace(/-stream$/, "");
+  const batchMode = "turbo-fused32-boxes-stream";
+  const toggleBoxes = modes.includes(batchMode) ? boxInstancing() : null;
+  if (toggleBoxes) {
+    if (first !== 2 || scenes !== 1) throw Error("Use --first 2 --scenes 1 for box batching");
+    renderer.info.autoReset = false;
+  }
+  const family = m => m === batchMode ? "turbo-fused32" :
+    maskFor.has(m) ? "turbo" : m.replace(/-stream$/, "");
   const variants = modes.filter(m => m.startsWith("turbo"))
     .map(family);
   for (const m of new Set(variants)) {
@@ -69,6 +76,7 @@ async function main() {
   console.log("turbo ready", Math.round(performance.now() - t0), "ms", JSON.stringify(Object.values(turbos).map((t) => [t.bytes, t.pipelines])));
   const set = (m) => {
     m = String(m);
+    toggleBoxes?.(m === batchMode);
     stream(m.endsWith("-stream"));
     const mask = maskFor.get(m) ?? 7;
     m = family(m);
@@ -146,12 +154,14 @@ async function main() {
           net.recorder.frameTimestamps = { querySet, beginningOfPassWriteIndex: index,
             endOfPassWriteIndex: index + 1 };
         }
+        if (toggleBoxes) renderer.info.reset();
         const start = performance.now(), stats = await pass.render();
         const returned = phases ? performance.now() : 0;
         await device.queue.onSubmittedWorkDone();
         if (i >= 0) {
           const end = performance.now();
           const row = { id, block: b, mode, i, wall: end - start, gpu: stats.network.gpuMilliseconds };
+          if (toggleBoxes) row.draws = renderer.info.render.drawCalls;
           // Host intervals. GPU execution can overlap pass.render().
           if (phases) {
             row.render = returned - start;

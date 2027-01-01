@@ -53,5 +53,32 @@ export function setup() {
       [0x182739, 0x543b52, 0xa7cadd, 0x20271d][id],
     );
   }
-  return { scene, camera, pose };
+  // The boxes differ only in translation and one of two materials.
+  // Build the comparison meshes lazily so normal viewers keep their original scene.
+  function boxInstancing() {
+    const boxes = groups[2].children.slice();
+    const colors = new Map();
+    for (const mesh of boxes) {
+      const key = mesh.material.color.getHex();
+      if (!colors.has(key)) colors.set(key, []);
+      colors.get(key).push(mesh);
+    }
+    const batches = [];
+    for (const meshes of colors.values()) {
+      const batch = new T.InstancedMesh(meshes[0].geometry, meshes[0].material, meshes.length);
+      meshes.forEach((mesh, i) => {
+        mesh.updateMatrix();
+        batch.setMatrixAt(i, mesh.matrix);
+      });
+      batch.instanceMatrix.needsUpdate = true;
+      batch.visible = false;
+      groups[2].add(batch);
+      batches.push(batch);
+    }
+    return enabled => {
+      for (const mesh of boxes) mesh.visible = !enabled;
+      for (const batch of batches) batch.visible = enabled;
+    };
+  }
+  return { scene, camera, pose, boxInstancing };
 }
