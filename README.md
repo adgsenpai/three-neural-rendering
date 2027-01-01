@@ -6,6 +6,8 @@
 
 [RTX 5060 paired FP8 timings and temporal replay](PAIRED.md)
 
+[Guided neural pass at 1080p: pictures, controls and flicker test](QUALITY.md)
+
 [Adjacent-frame RGB error experiment](SEQUENCE.md)
 
 [FP8 accumulator experiment and CPU trace](ACCUMULATOR.md)

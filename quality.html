@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" /><meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>ADGSTUDIOS • Guided neural pass</title>
+  <style>
+    body { margin: 3vh auto; width: min(96%, 1500px); background: #0b1017; color: #e9eff5; font: 15px system-ui; }
+    header, nav { display: flex; gap: 10px 22px; flex-wrap: wrap; align-items: center; }
+    header { justify-content: space-between; }
+    h1 { font-size: 24px; margin: 0; }
+    nav { margin: 14px 0; }
+    label { display: flex; gap: 8px; align-items: center; }
+    select { background: #17222f; color: inherit; border: 1px solid #3a4c60; border-radius: 5px; padding: 7px; font: inherit; }
+    input[type="range"] { width: 120px; }
+    output, .v { color: #ffcf86; font-variant-numeric: tabular-nums; }
+    main { position: relative; cursor: ew-resize; touch-action: none; }
+    canvas { display: block; width: 100%; aspect-ratio: 16 / 9; background: #000; }
+    #hud { position: absolute; left: 3%; bottom: 4%; font: 700 clamp(13px, 1.7vw, 25px) system-ui; text-shadow: 0 1px 3px #000; pointer-events: none; }
+    p { color: #a9b9c9; max-width: 80ch; }
+  </style>
+  <header><h1>Guided neural pass</h1><output>Starting WebGPU…</output></header>
+  <nav>
+    <select id="mode" aria-label="View">
+      <option value="split">Rendered | neural</option>
+      <option value="on">Neural</option>
+      <option value="off">Rendered</option>
+      <option value="plain">Network's whole picture</option></select
+    ><select id="scene" aria-label="Scene"><option value="0">Street</option><option value="1">Room</option></select
+    ><label>Structure <input id="structure" type="range" min="0" max="2" step="0.05" /><span class="v"></span></label
+    ><label>Tone <input id="tone" type="range" min="0" max="1" step="0.05" /><span class="v"></span></label
+    ><label><input id="only" type="checkbox" /> Only the car / sofa</label
+    ><label><input id="stop" type="checkbox" /> Stop motion</label>
+  </nav>
+  <main><canvas width="1920" height="1080"></canvas><div id="hud">38 km/h · LAP 2/5</div></main>
+  <p>
+    Drag across the picture to move the split. The pass runs on the finished 1920 × 1080 picture and before the HUD, so the
+    lettering at the bottom left is never touched. Needs local weights and an NVIDIA GPU. See QUALITY.md.
+  </p>
+  <script type="module" src="./quality.js"></script>
+</html>

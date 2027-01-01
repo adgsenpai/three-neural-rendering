@@ -4,7 +4,7 @@
   "type": "module",
   "scripts": {
     "prepareNR": "bash prepare.sh",
-    "build": "esbuild viewer.js --bundle --format=esm --outfile=viewer.bundle.js",
+    "build": "esbuild viewer.js --bundle --format=esm --outfile=viewer.bundle.js && esbuild qualityviewer.js --bundle --format=esm --outfile=quality.bundle.js",
     "start": "npm run build && python3 server.py",
     "full": "mkdir -p pairs && node suite.mjs",
     "compact": "node compactrun.mjs && python3 metrics.py",
@@ -17,6 +17,8 @@
     "motion": "node motion.mjs",
     "retain": "node motion.mjs --retain",
     "speed": "node speed.mjs",
+    "quality": "node qualitytest.mjs flicker",
+    "quality:stills": "node qualitytest.mjs stills",
     "test:retain": "node verify-retain.mjs"
   },
   "dependencies": {
