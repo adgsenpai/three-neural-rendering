@@ -1,6 +1,6 @@
 # FP8 accumulator experiment • 1 January 2027
 
-**Status: CPU scheduling and shader generation checked. GPU compilation, timing and image parity pending.** The viewer and full reference path retain their previous behavior.
+**[Paired GPU results](PAIRED.md) are available at 320 × 320.** The viewer and reference path retain their previous behavior.
 
 The [last 512 × 320 profile](ACCELERATION.md) attributed 47.32 ms to the approximate FP8 path. This experiment tries to reduce synchronization and workgroup memory transfers while preserving the existing sequence of FP16 subgroup multiplies on decoded E4M3 operands. It targets the independent full network.
 
@@ -22,4 +22,4 @@ After the [standard setup](README.md), run `npm run test:retain`. It checks 12 g
 
 On a free, compatible RTX system with authorized local weights, run `npm run retain`. This uses the continuous-motion harness at 320 × 320. Mask 7 is the previous approximate full network and mask 15 adds only accumulator retention. Each scene has five warmups followed by 30 timed poses per mode. The order flips between scenes. History resets once per mode and stays active through the sequence. The harness records frame and network GPU times plus RGB error at three poses per scene in local `retain-motion.json`.
 
-Compare medians, p95 and frames below 20 ms per mode. Check pixel deltas before considering viewer integration. The intended result is zero changed RGB bytes against mask 7. If pixels change, bisect the first differing layer. If results agree, repeat at 512 × 320 with isolated dispatch profiling. The previous 36.35 ms median at 320 × 320 remains the historical baseline until a paired GPU test is available.
+Compare medians, p95 and frames below 20 ms per mode. Check pixel deltas before considering viewer integration. The intended result is zero changed RGB bytes against mask 7. If pixels change, bisect the first differing layer. If results agree, repeat at 512 × 320 with isolated dispatch profiling. Use the paired baseline for this comparison.

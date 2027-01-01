@@ -1,5 +1,7 @@
 # Three.js neural rendering lab
 
+[RTX 5060 paired FP8 timings and temporal replay](PAIRED.md)
+
 [Adjacent-frame RGB error experiment](SEQUENCE.md)
 
 [FP8 accumulator experiment and CPU trace](ACCUMULATOR.md)
