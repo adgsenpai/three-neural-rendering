@@ -87,7 +87,7 @@ You need Linux, Chrome, an NVIDIA GPU, Node 22, Python 3 with NumPy, SciPy and P
 
 ```bash
 cd assets-lab
-NR_LAB=/path/to/lab bash all.sh springbok               # about 10 minutes, about 4 GB in work/
+NR_LAB=/path/to/lab bash all.sh springbok               # about 10 minutes, about 5 GB in work/
 NR_LAB=/path/to/lab bash all.sh namaqualand_boulder_04
 bash all.sh springbok bake                              # bake and compare again, without new captures
 ```
