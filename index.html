@@ -62,7 +62,8 @@
       <option value="matrix" disabled>Full · subgroup projections</option>
       <option value="hot" disabled>
         Full · approximate FP8 + attention
-      </option></select
+      </option>
+      <option value="tuned" disabled>Full · Tuned (experimental)</option></select
     ><select id="scene" aria-label="Scene">
       <option value="0">Brass knot</option>
       <option value="1">Ceramics</option>
@@ -76,7 +77,8 @@
     require local weights and may take a minute to compile. Split shows the
     original on the left. Subgroup mode replaces two projections on compatible
     NVIDIA devices. Approximate mode also changes FP8 accumulation and
-    attention. Expect visible differences. Timings include GPU completion.
+    attention. Tuned runs the approximate network with fused kernels and
+    streamed submissions. Expect visible differences. Timings include GPU completion.
   </p>
   <small>Made with love by ADGSTUDIOS</small>
   <script type="module" src="./app.js"></script>

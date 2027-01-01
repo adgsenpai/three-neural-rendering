@@ -17,26 +17,26 @@
 
 \title{Measuring a Neural Rendering Pass in Three.js:\\ a Browser Study on a Laptop GPU}
 \author{Ashlin Darius Govindasamy, ADGSTUDIOS}
-\date{1 January 2027}
+\date{2 January 2027}
 
 \begin{document}
 \maketitle
 
 \begin{abstract}
 \noindent
-We measure what it costs to run a large neural rendering network as a post-process inside a Three.js WebGPU application. The network is the community OpenDLSS-NR reconstruction, run with a third-party checkpoint of uncertain origin. On an RTX~5060 Laptop GPU at $512\times320$, the unmodified browser port missed a \BUDGET\ms{} budget on all \FullFrames{} frames. Replacing its matrix multiplication and window attention kernels lowered the median frame time from \HotBase\ms{} to \HotFast\ms, a factor of \HotSpeed, at the price of small pixel differences. That is still \HotGap{} times the budget. A 64-unit shader fitted to the network's output met the budget on all \CompactFrames{} frames, but it only imitates local colour and contrast. We also find that the same workload ran at two distinct speeds within one session, which limits what comparisons across runs can show. We make no claim about realism or about agreement with NVIDIA's product.
+Can a browser complete a neural rendering frame in \BUDGET\ms? We tested a community reconstruction of OpenDLSS-NR in Three.js on an RTX~5060 Laptop GPU using a third-party checkpoint of uncertain origin. In paired trials across four scenes, changing the memory layout and tile sizes of an already accelerated implementation reduced the median at $640\times384$ from \WideControl\ms{} to \WideTuned\ms. In that trial \WideTunedHits{} of 320 frames finished below budget, with a 95th percentile of \WideTunedTail\ms. A reversed-order replication reduced the median from \SecondControl\ms{} to \SecondTuned\ms{} and finished \SecondTunedHits{} frames below budget. At $512\times320$ the median fell from \SmallControl\ms{} to \SmallTuned\ms{} and \SmallTunedHits{} of 320 frames finished below budget. All \Captures{} displayed RGB comparisons matched the accelerated control. A separate replay at the larger size measured \SpatialMean{} levels of mean absolute RGB error against the original arithmetic. These measurements describe queue completion and numerical agreement on one device.
 \end{abstract}
 
 \section{Introduction}
 
 NVIDIA describes DLSS~5 as a generative stage that redraws the engine's finished frame with learned lighting and material appearance~\cite{nvidia-project,nvidia-news}. It is presented as the last stage of a native rendering pipeline on GeForce RTX~50 GPUs. An independent project, OpenDLSS-NR, published a reimplementation of the network~\cite{opendlss}, and three-dlss-nr brought it to Three.js~\cite{threenr}. Neither project distributes weights.
 
-This paper asks a narrow question: how far is that network from real time in a browser on a laptop, and where does the time go? We contribute:
+How much time does the network leave for the rest of a frame? Section~\ref{sec:paired} reports the latest paired measurements. The earlier experiments explain how we reached that configuration. Our contributions include
 \begin{itemize}\setlength{\itemsep}{1pt}
 \item a viewer and benchmark harness with four procedural scenes, and archived per-frame measurements;
 \item replacement WebGPU kernels for the two dominant operations, with their pixel differences reported;
 \item a compact fitted shader as a cheap baseline, with its limits stated;
-\item a script that recomputes each measured value in this paper from the archived files.
+\item a script that regenerates the tables and plots from the archived measurements.
 \end{itemize}
 
 This is independent work by ADGSTUDIOS. It is not affiliated with or endorsed by NVIDIA.
@@ -80,13 +80,13 @@ Vulkan, 31-block network~\cite{smallnet} & RTX 5070 & $1486\times836$ & 2.95 \\
 \section{System}
 
 \paragraph{Frame.}
-Three.js renders linear colour and per-object velocity. The library's frame kernels build the 16 input values, run the network through its WGSL backend, blend with the reprojected history, and present the result. No depth buffer is passed and the camera is not jittered. The effect was blended at intensity 0.35; the other controls kept the library defaults. All GPU work is ordinary WebGPU compute, with 451 dispatches per frame.
+Three.js renders linear colour and per-object velocity. The library's frame kernels build the 16 input values, run the network through its WGSL backend, blend with the reprojected history, and present the result. No depth buffer is passed and the camera is not jittered. The effect was blended at intensity 0.35; the other controls kept the library defaults. The reference network records 451 dispatches. In the tuned trials, eight normalisation steps and ten projections are fused into their consumers, leaving 433 network dispatches. The fast kernels require an experimental Chrome feature.
 
 \paragraph{Scenes.}
 The four scenes are a brass torus knot, fifteen ceramic spheres, a relief of 64 boxes, and a ring of 21 cones. Each has a plain background, one directional light and one hemisphere light. They contain no textures, people, foliage or interface.
 
 \paragraph{Replacement kernels.}
-Two groups of kernels were rewritten.
+The first acceleration experiment rewrote two groups of kernels.
 \begin{itemize}\setlength{\itemsep}{1pt}
 \item \emph{FP8 matrix multiplication} (\FPCalls{} dispatches). The upstream shader emulates grouped fixed-point sums. Ours decodes E4M3 to half precision and multiplies $16\times16$ tiles with Chrome's experimental subgroup matrices. The stored formats do not change. No native FP8 instruction is used.
 \item \emph{Window attention} (\AttnCalls{} dispatches). Ours replaces fixed-point reductions with 32-bit dot products, and rounds each group to half precision.
@@ -104,9 +104,9 @@ with 64 hidden units. $W$ and $b$ are fixed random features, and $O$ is fitted b
 
 All measurements come from one Ubuntu laptop with an RTX~5060 Laptop GPU, driver 615.71.09, headless Chrome 157 on Vulkan, and Three.js 0.186.0. Frame time starts just before rendering and ends when the GPU queue completes. It excludes compilation, loading, pixel readback, browser compositing and display refresh. GPU time uses timestamp queries around the network.
 
-Medians average the two central values, and other quantiles use linear interpolation. The repository's first report used nearest-rank quantiles, so some of its figures differ slightly from ours. Pixel differences are mean absolute errors on a 0 to 255 scale. They describe distance from a chosen reference, and they are not quality scores: simple pixel metrics miss much of what people perceive~\cite{lpips}.
+We interpolate quantiles linearly between adjacent ordered samples, averaging the middle two values for even-sized medians. The repository's first report used nearest-rank quantiles, so some of its figures differ slightly from ours. Pixel differences are mean absolute errors on a 0 to 255 scale. They describe distance from a chosen reference, and they are not quality scores: simple pixel metrics miss much of what people perceive~\cite{lpips}.
 
-\section{Results}
+\section{Initial experiments}
 
 \subsection{Reference network}
 
@@ -257,7 +257,7 @@ Resolution & $n$ & Median (ms) & p95 (ms) & Max (ms) & At or over \BUDGET\ms \\
 \caption{A view of the scene excluded from fitting, with the experimental checkpoint. Both processed images are darker than the original. We see no evidence of new realistic detail here.}\label{fig:images}
 \end{figure}
 
-The compact shader never reached \BUDGET\ms{} in \CompactFrames{} frames; its slowest took \CompactMax\ms{} (Table~\ref{tab:compact}). Its error against the full network is \FitMinRatio{} to \FitMaxRatio{} times lower than that of the unprocessed image (Table~\ref{tab:full}). This means that much of the network's effect on these plain scenes is a local change of tone. It does not mean that the shader replaces the network. It sees five pixels, and has no history, no knowledge of materials and no generative ability (Figure~\ref{fig:images}).
+The compact shader stayed below \BUDGET\ms{} in all \CompactFrames{} frames. Its slowest took \CompactMax\ms{} (Table~\ref{tab:compact}). Its error against the full network is \FitMinRatio{} to \FitMaxRatio{} times lower than that of the unprocessed image (Table~\ref{tab:full}). This means that much of the network's effect on these plain scenes is a local change of tone. It does not mean that the shader replaces the network. It sees five pixels, and has no history, no knowledge of materials and no generative ability (Figure~\ref{fig:images}).
 
 \subsection{Retained accumulators}
 
@@ -295,10 +295,10 @@ Path & $n$ & GPU median & Frame median & Frame p95 & Under \BUDGET\ms \\
 \begin{itemize}\setlength{\itemsep}{2pt}
 \item \textbf{One machine.} All timings come from one laptop and one driver. The kernels need an experimental Chrome feature and a 32-lane subgroup.
 \item \textbf{Unlocked clocks.} GPU speed changed during runs (Figure~\ref{fig:trace}). Another test may also have overlapped part of the reference run. Only comparisons interleaved within a run are reliable.
-\item \textbf{Small samples.} Some kernel results rest on 20 frames or fewer per variant, and the profile rests on two.
-\item \textbf{Simple scenes.} The scenes are small, untextured and mostly background. They cannot show how the network treats skin, foliage, text or real game content.
+\item \textbf{Selection and sample size.} The relief scene contributed to tuning and evaluation. The original profile uses two frames and the layout profiles use three per variant. The short paired trials cannot establish sustained performance.
+\item \textbf{Simple scenes.} The four timing scenes are small, untextured and mostly background. They cannot show how the network treats skin, foliage, text or real game content.
 \item \textbf{Unverified model.} No official reference output was available. An error in the checkpoint conversion could change the images without our noticing.
-\item \textbf{No perceptual study.} We measured pixel distance only. We did not assess realism, preference or flicker.
+\item \textbf{No perceptual study.} Pixel differences and temporal residuals cannot establish realism, preference or perceived flicker.
 \item \textbf{Service time.} Queue completion time is not displayed frame rate. It omits the browser's compositor and display timing.
 \end{itemize}
 
@@ -310,13 +310,15 @@ OpenDLSS-NR and three-dlss-nr are published under the MIT licence and keep their
 
 \section{Conclusion}
 
-Rewriting two kinds of kernel made the full network \HotSpeed{} times faster in the browser, and the result remains \HotGap{} times over a \BUDGET\ms{} budget at $512\times320$. A tiny fitted shader meets the budget easily, but does a different and much simpler job. Native integrations point to useful next steps: run the network below the output resolution, add only its scaled edit, and protect highlights and the interface. Measurements with fixed clocks, richer scenes and weights of clear origin are needed before any claim about quality.
+At $512\times320$ the tuned full network completed \SmallTunedHits{} of 320 frames below \BUDGET\ms. At $640\times384$ the median also fell below budget, with \WideTunedHits{} and \SecondTunedHits{} frames below budget in two runs of 320. The network itself finished within budget on every timed frame at the larger size. A reliable deadline therefore requires measuring the scene, composition and submission alongside the model. The layout changes preserved the accelerated control's displayed RGB on the tested sequences. The approximation still differs from the reference arithmetic.
 
 \section*{Reproducibility}
 
-Code, per-frame results and the source of this paper are at \url{https://github.com/adgsenpai/three-neural-rendering}. Running \texttt{python3 paper/numbers.py} regenerates the measured values and tables. Values quoted from other projects are cited where they appear.
+Code, per-frame results and the source of this paper are at \url{https://github.com/adgsenpai/three-neural-rendering}. Run \texttt{npm test} to check the archived trials and \texttt{bash paper/build.sh} to regenerate the tables, plots and PDF. The commands in \texttt{TUNING.md} repeat the paired runs and the separate reference replay with compatible local weights. Values quoted from other projects are cited where they appear.
 
 \FloatBarrier
+\small
+\setlength{\bibsep}{3pt}
 \bibliographystyle{unsrtnat}
 \bibliography{references}
 \end{document}

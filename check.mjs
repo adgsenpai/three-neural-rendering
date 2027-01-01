@@ -12,22 +12,40 @@ try {
   console.log(await p.evaluate(() => window.bench));
   const mode = p.locator("select").first();
   console.log(await mode.locator("option").first().textContent());
-  for (const m of process.argv.includes("--hot")
-    ? ["off", "on", "hot", "on", "fast"]
-    : process.argv.includes("--matrix")
-      ? ["off", "split", "on", "matrix", "on", "fast"]
-      : process.argv.includes("--full")
-        ? ["off", "split", "on", "fast"]
-        : ["off", "fast"]) {
-    if (m === "matrix" && (await mode.locator("[value=matrix]").isDisabled()))
-      throw Error("Matrix feature unavailable");
+  const paths = {
+    "--tuned": ["off", "tuned", "on", "hot", "tuned", "matrix", "tuned", "hot", "split", "tuned", "fast"],
+    "--hot": ["off", "on", "hot", "on", "fast"],
+    "--matrix": ["off", "split", "on", "matrix", "on", "fast"],
+    "--full": ["off", "split", "on", "fast"],
+  };
+  const flag = Object.keys(paths).find((name) => process.argv.includes(name));
+  // The first network frame validates the graph. Require a second frame to
+  // exercise streamed submission even when Tuned is the first full mode.
+  await p.evaluate(() => {
+    const output = document.querySelector("output");
+    window.viewerFrames = {};
+    new MutationObserver(() => {
+      const name = output.textContent.split("/ ").at(-1);
+      window.viewerFrames[name] = (window.viewerFrames[name] ?? 0) + 1;
+    }).observe(output, { childList: true });
+  });
+  for (const m of paths[flag] ?? ["off", "fast"]) {
+    if (await mode.locator(`[value=${m}]`).isDisabled())
+      throw Error(`Viewer mode ${m} unavailable`);
+    const before = await p.evaluate((name) => window.viewerFrames[name] ?? 0, m);
     await mode.selectOption(m);
     await p.waitForFunction(
-      (v) => document.querySelector("output").textContent.endsWith("/ " + v),
-      m,
-      { timeout: 165000 },
+      ({ name, before }) => document.querySelector("select").value !== name ||
+        window.viewerFrames[name] >= before + 2,
+      { name: m, before },
+      { timeout: 300000 },
     );
-    console.log(await p.locator("output").textContent());
+    if ((await mode.inputValue()) !== m)
+      throw Error(`${m} failed: ${await p.locator("#notice").textContent()}`);
+    const status = await p.locator("output").textContent();
+    if (m === "tuned" && !status.startsWith("512 × 320"))
+      throw Error(`Unexpected Tuned size: ${status}`);
+    console.log(status);
   }
   for (const i of ["1", "2", "3", "0"]) {
     await p.selectOption("#scene", i);
