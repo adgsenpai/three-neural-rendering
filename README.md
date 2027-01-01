@@ -1,5 +1,7 @@
 # Three.js neural rendering lab
 
+[Half-resolution attention at 640 × 384](PADHALF.md)
+
 [Padded window attention at 640 × 384](PAD.md)
 
 [Fused FP8 output storage at 640 × 384](SPLIT.md)

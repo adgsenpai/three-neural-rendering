@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { windowCode } from "./turbo.js";
+import { padWindow, windowCode } from "./turbo.js";
 
 // Both layouts must visit the same 4096 scores, leaving row padding untouched.
 for (const pitch of [64, 72]) {
@@ -22,5 +22,17 @@ for (const pitch of [64, 72]) {
       assert.ok(code.includes(`subgroupMatrixStore(&s,warp*${16*pitch}u+${j}u,c,false,${pitch}u)`));
   }
 }
-// The split and padded experiments share the same timing and image protocol.
-execFileSync(process.execPath, ["verify-split.mjs", "pad"], {stdio:"inherit"});
+// Half-resolution padding must leave lower levels and other channel counts alone.
+for (const [fullWidth, fullHeight] of [[640,384], [512,320]]) {
+  const geometry = { fullWidth, fullHeight };
+  for (const full of [false,true]) for (const half of [false,true]) {
+    const check = (w,h,c) => padWindow(geometry, w,h,c,full,half);
+    assert.equal(check(fullWidth,fullHeight,32), full);
+    assert.equal(check(fullWidth/2,fullHeight/2,32), half);
+    assert.equal(check(fullWidth/2,fullHeight/2,64), false);
+    assert.equal(check(fullWidth/2,fullHeight,32), false);
+    assert.equal(check(fullWidth/4,fullHeight/4,32), false);
+  }
+}
+for (const variant of ["pad", "padhalf"])
+  execFileSync(process.execPath, ["verify-split.mjs", variant], {stdio:"inherit"});

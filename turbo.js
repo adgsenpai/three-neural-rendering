@@ -154,6 +154,13 @@ fn aux(c:u32)->u32{let h=AUX/2u+c; return (model[h/2u]>>((h%2u)*16u))&65535u;}
  else if(i<total+AUXN){w[i/2u]=aux(i-total)|(aux(i-total+1u)<<16u);}
 }`;
 
+export function padWindow({ fullWidth, fullHeight }, width, height, channels, full, half) {
+  return channels === 32 && (
+    (full && width === fullWidth && height === fullHeight) ||
+    (half && width * 2 === fullWidth && height * 2 === fullHeight)
+  );
+}
+
 export function windowCode({ width, height, channels, sx, sy, pad = false }) {
   // Offset successive score rows by four extra 32-bit words during normalization.
   const pitch = pad ? 72 : 64;
@@ -384,7 +391,7 @@ export function streamFrames(backend) {
 }
 
 const caches = new WeakMap();
-export async function turboKernels(backend, { fuse32 = false, splitOutput = false, padScores = false, tile = tiling, kinds = ["gemm_fp8", "window_attend", "vit_attend", "downsample", "upsample_residual", "post_blend"] } = {}) {
+export async function turboKernels(backend, { fuse32 = false, splitOutput = false, padScores = false, padHalf = false, tile = tiling, kinds = ["gemm_fp8", "window_attend", "vit_attend", "downsample", "upsample_residual", "post_blend"] } = {}) {
   const net = backend.network, d = net.device;
   if (!caches.has(d)) caches.set(d, new Map());
   const cache = caches.get(d);
@@ -455,7 +462,7 @@ export async function turboKernels(backend, { fuse32 = false, splitOutput = fals
       }
       const [, heads, width, height, channels, sx, sy] = p;
       const prior = await derive(`prior/${id(b[3])}`, heads * 8192, PRIOR, undefined, b[3], heads * 8);
-      const pad = padScores && channels === 32 && width === net.geometry.fullWidth && height === net.geometry.fullHeight;
+      const pad = padWindow(net.geometry, width, height, channels, padScores, padHalf);
       const pipeline = await compile(windowCode({ width, height, channels, sx, sy, pad }));
       const windows = Math.ceil((width + sx) / 8) * Math.ceil((height + sy) / 8);
       return { item, kind: 2, pipeline, x: heads, y: Math.min(windows, 65535), z: Math.ceil(windows / 65535),

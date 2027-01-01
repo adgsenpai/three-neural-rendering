@@ -2,9 +2,10 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
 const variant = process.argv[2] ?? "split";
-assert.ok(["split", "pad"].includes(variant));
+assert.ok(["split", "pad", "padhalf"].includes(variant));
 const d = JSON.parse(readFileSync(`results/${variant}-640.json`));
-assert.deepEqual(d.modes, ["turbo-fused32-stream", `turbo-fused32-${variant}-stream`]);
+const control = variant === "padhalf" ? "turbo-fused32-pad-stream" : "turbo-fused32-stream";
+assert.deepEqual(d.modes, [control, `turbo-fused32-${variant}-stream`]);
 assert.deepEqual([d.width,d.height,d.checks.length,d.results.length,d.profiles.length], [640,384,15,150,6]);
 const zero = {changed:0, max:0, mae:0};
 d.checks.forEach((c, frame) => {
@@ -26,7 +27,7 @@ for (const mode of d.modes) {
   }
   const profiles = d.profiles.filter(r => r.mode === mode);
   assert.equal(profiles.length, 3);
-  for (const [key,count] of [["K128 N32 b1 dual skip",10], ["window_attend",62], ["w 640x384 c32",2]]) {
+  for (const [key,count] of [["K128 N32 b1 dual skip",10], ["window_attend",62], ["w 640x384 c32",2], ["w 320x192 c32",8]]) {
     const samples = profiles.map(({sum}) => {
       const [ms,n] = sum[key];
       assert.equal(n,count);
