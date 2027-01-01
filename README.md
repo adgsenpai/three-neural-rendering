@@ -1,5 +1,7 @@
 # Three.js neural rendering lab
 
+[Full network under 20 ms at 512 × 320: third generation kernels](SPEED.md)
+
 [Paper (PDF)](paper/main.pdf) · [How others integrate neural rendering](RESEARCH.md)
 
 [RTX 5060 paired FP8 timings and temporal replay](PAIRED.md)

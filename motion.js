@@ -1,3 +1,4 @@
+import { gpuAdapter } from "./adapter.js";
 import { sequenceMeter } from "./sequence.js";
 import * as retain from "./retain.js";
 import { hotKernels } from "./hot.js";
@@ -15,9 +16,7 @@ import { setup } from "./scenes.js";
 import { matrixDevice, projections } from "./projections.js";
 window.bench = main();
 async function main() {
-  const a = await navigator.gpu.requestAdapter({
-    powerPreference: "high-performance",
-  });
+  const a = await gpuAdapter();
   if (a.info.vendor !== "nvidia") throw Error("Expected NVIDIA");
   const { renderer, device } = await createNRRenderer({
     device: await matrixDevice(a),

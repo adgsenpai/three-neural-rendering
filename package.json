@@ -16,6 +16,7 @@
     "sequence": "node motion.mjs --sequence",
     "motion": "node motion.mjs",
     "retain": "node motion.mjs --retain",
+    "speed": "node speed.mjs",
     "test:retain": "node verify-retain.mjs"
   },
   "dependencies": {
