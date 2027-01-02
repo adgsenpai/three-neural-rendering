@@ -1,5 +1,7 @@
 # Three.js neural rendering lab
 
+[Padding the fused FP8 tile](PITCH.md)
+
 [Pre-encoding inference](EARLY.md)
 
 [Combined input and inference submission](JOIN.md)

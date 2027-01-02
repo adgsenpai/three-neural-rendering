@@ -382,7 +382,7 @@ export function tiling({ N, residual, partition, rows }) {
 export { streamFrames } from "./stream-frames.js";
 
 const caches = new WeakMap();
-export async function turboKernels(backend, { fuse32 = false, splitOutput = false, padScores = false, padHalf = false, padQuarter = false, padEighth = false, padAll = false, tile = tiling, kinds = ["gemm_fp8", "window_attend", "vit_attend", "downsample", "upsample_residual", "post_blend"] } = {}) {
+export async function turboKernels(backend, { fuse32 = false, splitOutput = false, padHidden = false, padScores = false, padHalf = false, padQuarter = false, padEighth = false, padAll = false, tile = tiling, kinds = ["gemm_fp8", "window_attend", "vit_attend", "downsample", "upsample_residual", "post_blend"] } = {}) {
   const net = backend.network, d = net.device;
   if (!caches.has(d)) caches.set(d, new Map());
   const cache = caches.get(d);
@@ -474,7 +474,7 @@ export async function turboKernels(backend, { fuse32 = false, splitOutput = fals
           u.batches !== 1 || v.batches !== 1 || !u.silu || v.silu ||
           u.residual || !v.residual || u.output !== "e4" || v.output !== "dual" ||
           u.partition || v.partition) continue;
-      const pipeline = await compile(fused32Code(v.residual, splitOutput));
+      const pipeline = await compile(fused32Code(v.residual, splitOutput, padHidden));
       const bind = group(pipeline, [a.buffers[0], expanded.get(a), expanded.get(b),
         a.buffers[5], b.buffers[3], b.buffers[2], b.buffers[7]]);
       Object.assign(x, { pipeline, bind, skip:a, x:1, y:u.rows/16, z:1 });
@@ -520,7 +520,8 @@ export async function turboKernels(backend, { fuse32 = false, splitOutput = fals
 }
 
 // Two subgroups expand 16 rows, round through the same SiLU table, then contract.
-function fused32Code(residual, splitOutput) {
+function fused32Code(residual, splitOutput, padHidden) {
+  const pitch = padHidden ? 136 : 128;
   // Separate output storage avoids waiting for both residual loads before storing.
   const dst = splitOutput ? "outTile" : "a";
   return HEAD + QUANT + UNPACK + `
@@ -532,7 +533,7 @@ function fused32Code(residual, splitOutput) {
 @group(0) @binding(5) var<storage,read_write> y:array<u32>;
 @group(0) @binding(6) var<storage,read_write> raw:array<u32>;
 var<workgroup> a:array<f16,512>;
-var<workgroup> t:array<f16,2048>;
+var<workgroup> t:array<f16,${16 * pitch}>;
 ${splitOutput ? "var<workgroup> outTile:array<f16,512>;" : ""}
 fn look(h:u32)->u32{return (table[h>>2u]>>((h&3u)*8u))&255u;}
 @compute @workgroup_size(64) fn main(@builtin(workgroup_id) g:vec3u,
@@ -548,9 +549,10 @@ fn look(h:u32)->u32{return (table[h>>2u]>>((h&3u)*8u))&255u;}
   let l=subgroupMatrixLoad<L>(&a,k,false,32u);
   ${range(4).map(j=>`s${j}=subgroupMatrixMultiplyAccumulate(l,subgroupMatrixLoad<R>(&up,warp*2048u+${512*j}u+k*16u,false,16u),s${j});`).join('\n')}
  }
- ${range(4).map(j=>`subgroupMatrixStore(&t,warp*64u+${16*j}u,s${j},false,128u);`).join('\n')}
+ ${range(4).map(j=>`subgroupMatrixStore(&t,warp*64u+${16*j}u,s${j},false,${pitch}u);`).join('\n')}
  workgroupBarrier();
- for(var p=lane*4u;p<2048u;p+=256u){
+ for(var i=lane*4u;i<2048u;i+=256u){
+  let p=${padHidden ? "i+(i/128u)*8u" : "i"};
   let u=bitcast<vec2u>(vec4h(t[p],t[p+1u],t[p+2u],t[p+3u]));
   let v=unpack(look(u.x&65535u)|(look(u.x>>16u)<<8u)|(look(u.y&65535u)<<16u)|(look(u.y>>16u)<<24u));
   t[p]=v.x; t[p+1u]=v.y; t[p+2u]=v.z; t[p+3u]=v.w;
@@ -564,7 +566,7 @@ fn look(h:u32)->u32{return (table[h>>2u]>>((h&3u)*8u))&255u;}
  workgroupBarrier();
  var acc=subgroupMatrixLoad<A>(&a,warp*16u,false,32u);
  for(var k=0u;k<128u;k+=16u){
-  let l=subgroupMatrixLoad<L>(&t,k,false,128u);
+  let l=subgroupMatrixLoad<L>(&t,k,false,${pitch}u);
   let r=subgroupMatrixLoad<R>(&down,warp*2048u+k*16u,false,16u);
   acc=subgroupMatrixMultiplyAccumulate(l,r,acc);
  }
