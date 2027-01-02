@@ -1,5 +1,7 @@
 # Three.js neural rendering lab
 
+[Padding all 62 attention passes](PADALL.md)
+
 [Attention timing and GPU power limits](CLOCK.md)
 
 [Eighth-resolution attention at 640 × 384](PADEIGHTH.md)

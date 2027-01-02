@@ -393,7 +393,7 @@ export function streamFrames(backend) {
 }
 
 const caches = new WeakMap();
-export async function turboKernels(backend, { fuse32 = false, splitOutput = false, padScores = false, padHalf = false, padQuarter = false, padEighth = false, tile = tiling, kinds = ["gemm_fp8", "window_attend", "vit_attend", "downsample", "upsample_residual", "post_blend"] } = {}) {
+export async function turboKernels(backend, { fuse32 = false, splitOutput = false, padScores = false, padHalf = false, padQuarter = false, padEighth = false, padAll = false, tile = tiling, kinds = ["gemm_fp8", "window_attend", "vit_attend", "downsample", "upsample_residual", "post_blend"] } = {}) {
   const net = backend.network, d = net.device;
   if (!caches.has(d)) caches.set(d, new Map());
   const cache = caches.get(d);
@@ -464,7 +464,7 @@ export async function turboKernels(backend, { fuse32 = false, splitOutput = fals
       }
       const [, heads, width, height, channels, sx, sy] = p;
       const prior = await derive(`prior/${id(b[3])}`, heads * 8192, PRIOR, undefined, b[3], heads * 8);
-      const pad = padWindow(net.geometry, width, height, channels, padScores, padHalf, padQuarter, padEighth);
+      const pad = padAll || padWindow(net.geometry, width, height, channels, padScores, padHalf, padQuarter, padEighth);
       const pipeline = await compile(windowCode({ width, height, channels, sx, sy, pad }));
       const windows = Math.ceil((width + sx) / 8) * Math.ceil((height + sy) / 8);
       return { item, kind: 2, pipeline, x: heads, y: Math.min(windows, 65535), z: Math.ceil(windows / 65535),
