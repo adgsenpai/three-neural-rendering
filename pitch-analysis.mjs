@@ -7,10 +7,11 @@ function quantile(values, p) {
 }
 
 // One vote per scene/block pair. Negative deltas favor padding.
-export function analyze(d, reverse, frames) {
+export function analyze(d, reverse, frames, size = [640,384]) {
   const modes = ["turbo-fused32-padall-stream", "turbo-fused32-padall-pitch-stream"];
   assert.deepEqual(d.modes, modes);
-  assert.deepEqual([d.width,d.height],[640,384]);
+  assert.deepEqual([d.width,d.height],size);
+  assert.deepEqual(d.info.full,size);
   const ids = reverse ? [3,2,1,0] : [0,1,2,3];
   const zero = {mae:0, max:0, changed:0};
   const checks = [], poses = [];

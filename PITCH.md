@@ -75,3 +75,25 @@ The mean paired frame change was −0.925 ms. Changes by scene ID 0 through 3 we
 Same driver, browser and upstream revision as above. Five warmups preceded each 16-pose block per mode. Capture block zero had zero RGB mean and maximum error on 64 poses and zero temporal residual differences on 60 transitions versus the optimized control. The two timed blocks exclude capture and end at queue completion. All 16 timed block-end samples showed power capping, no thermal slowdown flags, 67–71 °C and 1717–2287 MHz. These short blocks do not demonstrate sustained sub-20 ms frames.
 
 Run `node verify-pitch.mjs --reverse results/pitch-reverse-640.json` to check the archive. Next test the padded and unpadded fused kernels at 768 × 448 with matched scene order and block length to check scaling before changing defaults.
+
+## Scaling to 768 × 448
+
+On 2 January 2027, the [768 × 448 run](results/pitch-reverse-768.json) at 3b8cef6 recorded the same internal and output dimensions. The padded kernel reduced the time for ten fused pairs by 27.5% in separate profiling. Complete frame time fell by only 1.5% at the median. Neither mode met 20 ms even for inference alone.
+
+| 768 × 448 | 128 halves per row | 136 halves per row |
+|---|---:|---:|
+| Ten fused pairs, profiled median ms | 3.464 | 2.512 |
+| Network median / p95 ms | 25.768 / 28.450 | 25.189 / 27.924 |
+| Frame median / p95 ms | 29.250 / 32.300 | 28.800 / 32.165 |
+| Complete frames below 20 ms | 0/128 | 0/128 |
+
+Padding won six of eight paired frame medians and five of eight network medians. The mean paired frame change was −0.281 ms. Scene 2 regressed by 0.125 ms on average. Removing scene 1 left just 0.083 ms of mean frame savings. Keep the variant optional. Relative to the earlier reverse-order run, 40% more pixels accompanied a 36.6% increase in padded network median and a 30.9% increase in frame median. The runs were separate and clock speeds varied.
+
+The hardware, software versions, reversed scene order, warmups and block lengths match the preceding replication. Capture block zero yielded exact RGB matches for 64 poses and zero signed residual differences across 60 transitions against the unpadded optimized control. Timings exclude capture. All 16 timed block-end samples showed power capping, no thermal flags, 69–73 °C and 1860–2400 MHz. Per-dispatch profiling adds overhead, so the isolated savings cannot be subtracted directly from frame times.
+
+The padded variant spent a median 5.070 ms in 62 profiled window attention passes. Two full-resolution and eight half-resolution C32 passes each accounted for about 1.357 ms per group. Next compare attention score row strides of 72 and 80 half values for those two groups while keeping fused FP8 padding fixed.
+
+```sh
+node speed.mjs --width 768 --height 448 --scenes 4 --reverseScenes 1 --modes turbo-fused32-padall-stream,turbo-fused32-padall-pitch-stream --blocks 3 --frames 16 --every 1 --deferred 1 --profile 1 --telemetry 1 --out pitch-768
+node verify-pitch.mjs --reverse768 pitch-768.json
+```

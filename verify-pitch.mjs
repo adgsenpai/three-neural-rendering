@@ -4,10 +4,11 @@ import { readFileSync } from "node:fs";
 import { analyze } from "./pitch-analysis.mjs";
 import { sceneOrder } from "./scene-order.js";
 
-const reverse = process.argv[2] === "--reverse";
+const large = process.argv[2] === "--reverse768";
+const reverse = large || process.argv[2] === "--reverse";
 const path = reverse ? process.argv[3] : "results/pitch-640.json";
 const d = JSON.parse(readFileSync(path));
-const stats = analyze(d, reverse, reverse ? 16 : 8);
+const stats = analyze(d, reverse, reverse ? 16 : 8, large ? [768,448] : [640,384]);
 for (const row of stats) console.log(JSON.stringify(row));
 assert.equal(d.profiles.length,6);
 const sorted = a => [...a].sort((x,y)=>x-y);
