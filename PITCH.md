@@ -33,7 +33,7 @@ Next repeat this comparison with reversed scene order and longer contiguous bloc
 
 ## How much does the last scene matter?
 
-On 2 January 2027 we reanalyzed the same archived run. The laptop showed ongoing GPU activity, so the reversed hardware comparison remains pending. No new GPU timings are included here.
+On 2 January 2027 we reanalyzed the same archived run. The laptop was busy during that analysis. The hardware replication follows below.
 
 For each timed scene and block, subtract the control median from the padded median. Average the paired differences with equal weight. Negative values favor padding. This statistic differs from subtracting two pooled medians in the first table.
 
@@ -51,9 +51,27 @@ The mean favors padding under every single-scene omission, but removing scene 3 
 
 Run `node verify-pitch.mjs` to reproduce the analysis. The output gives pooled median, p95 and count below 20 ms for control and candidate in that order. The arrays `scenes` and `omit` use scene IDs 0 through 3. The synthetic 16-frame fixture checks ordering and duplicate detection only.
 
-For the next idle GPU window, reverse the scene order and double the block length. This tests robustness under both changes together. Keep the paired mode order within each scene and exclude capture block zero.
+To replicate the comparison, reverse the scene order and double the block length. This tests robustness under both changes together. Keep the paired mode order within each scene and exclude capture block zero.
 
 ```sh
 node speed.mjs --width 640 --height 384 --scenes 4 --reverseScenes 1 --modes turbo-fused32-padall-stream,turbo-fused32-padall-pitch-stream --blocks 3 --frames 16 --every 1 --deferred 1 --profile 1 --telemetry 1 --out pitch-reverse
 node verify-pitch.mjs --reverse pitch-reverse.json
 ```
+
+## Reversed scene order on the RTX 5060 Laptop GPU
+
+On 2 January 2027 the [hardware replication](results/pitch-reverse-640.json) at commit 8c3cac6 reproduced the fused kernel gain. Padding cut median profiled time for the ten pairs by 24.1%. It improved all eight paired frame medians and seven of eight paired network medians. Use padding as the control for the next performance experiment. The viewer and reference path remain unchanged.
+
+| 640 × 384, scenes 3 through 0 | 128 halves per row | 136 halves per row |
+|---|---:|---:|
+| Ten fused pairs, profiled median ms | 2.285 | 1.736 |
+| Network median / p95 ms | 19.132 / 21.399 | 18.442 / 20.470 |
+| Frame median / p95 ms | 22.700 / 26.155 | 22.000 / 25.800 |
+| Network below 20 ms | 96/128 | 115/128 |
+| Complete frame below 20 ms | 0/128 | 1/128 |
+
+The mean paired frame change was −0.925 ms. Changes by scene ID 0 through 3 were −0.825, −0.525, −1.300 and −1.050 ms. Scene 2's earlier slowdown did not recur. Omitting scene 3 still yielded a 0.883 ms gain. Changing both order and block length prevents attributing the difference to either factor alone.
+
+Same driver, browser and upstream revision as above. Five warmups preceded each 16-pose block per mode. Capture block zero had zero RGB mean and maximum error on 64 poses and zero temporal residual differences on 60 transitions versus the optimized control. The two timed blocks exclude capture and end at queue completion. All 16 timed block-end samples showed power capping, no thermal slowdown flags, 67–71 °C and 1717–2287 MHz. These short blocks do not demonstrate sustained sub-20 ms frames.
+
+Run `node verify-pitch.mjs --reverse results/pitch-reverse-640.json` to check the archive. Next test the padded and unpadded fused kernels at 768 × 448 with matched scene order and block length to check scaling before changing defaults.
