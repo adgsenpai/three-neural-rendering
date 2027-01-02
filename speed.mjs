@@ -1,4 +1,5 @@
 // node speed.mjs --width 512 --height 320 --modes 0,7,15,turbo --blocks 2 --frames 15 --replays 20 --profile 1 --out name
+import { execFileSync } from "node:child_process";
 import { launch } from "./probe.mjs";
 import { build } from "esbuild";
 import { writeFileSync } from "node:fs";
@@ -18,6 +19,22 @@ try {
   });
   p.on("console", (m) => { if (!/deprecated/.test(m.text())) console.log(m.text().slice(0, 1500)); });
   p.on("pageerror", (e) => console.error(e.stack));
+  if (rest.telemetry === "1") {
+    await p.exposeFunction("sampleGPU", () => {
+      const fields = ["temperature.gpu", "clocks.gr", "clocks.mem", "power.draw",
+        "clocks_event_reasons.sw_thermal_slowdown", "clocks_event_reasons.hw_thermal_slowdown",
+        "clocks_event_reasons.sw_power_cap"];
+      const csv = execFileSync("nvidia-smi", ["--query-gpu=" + fields.join(","),
+        "--format=csv,noheader,nounits"], { encoding: "utf8", timeout: 3000 });
+      const values = csv.trim().split(",").map(v => v.trim());
+      const [celsius, graphicsMHz, memoryMHz, watts] = values.slice(0,4).map(Number);
+      if (values.length !== fields.length || values.slice(0,4).some(v => !v || !Number.isFinite(Number(v))) ||
+          values.slice(4).some(v => !["Active", "Not Active"].includes(v)))
+        throw Error("Telemetry requires one NVIDIA GPU with supported clock event fields");
+      const [swThermal, hwThermal, powerCap] = values.slice(4).map(v => v === "Active");
+      return { celsius, graphicsMHz, memoryMHz, watts, swThermal, hwThermal, powerCap };
+    });
+  }
   await p.goto(url);
   const o = await p.evaluate(() => window.bench);
   writeFileSync(name + ".json", JSON.stringify(o));

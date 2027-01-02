@@ -187,6 +187,8 @@ async function main() {
             row.wait = end - returned;
           }
           if (querySet) delete net.recorder.frameTimestamps;
+          // Sample only after the last queue fence, outside the measured interval.
+          if (i === frames - 1 && q.get("telemetry") === "1") row.gpuSample = await window.sampleGPU();
           results.push(row);
         }
         if (inspect && b === 0 && i >= 0) {

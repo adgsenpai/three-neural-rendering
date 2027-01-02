@@ -1,5 +1,7 @@
 # Three.js neural rendering lab
 
+[Attention timing and GPU power limits](CLOCK.md)
+
 [Eighth-resolution attention at 640 × 384](PADEIGHTH.md)
 
 [Quarter-resolution attention at 640 × 384](PADQUARTER.md)
