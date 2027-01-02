@@ -30,3 +30,30 @@ node verify-pitch.mjs
 ```
 
 Next repeat this comparison with reversed scene order and longer contiguous blocks to check whether the scene 2 regression and scene 3 gain persist before testing a higher resolution.
+
+## How much does the last scene matter?
+
+On 2 January 2027 we reanalyzed the same archived run. The laptop showed ongoing GPU activity, so the reversed hardware comparison remains pending. No new GPU timings are included here.
+
+For each timed scene and block, subtract the control median from the padded median. Average the paired differences with equal weight. Negative values favor padding. This statistic differs from subtracting two pooled medians in the first table.
+
+| Included pairs | Frame change (ms) | Network change (ms) |
+|---|---:|---:|
+| All eight | −0.675 | −0.555 |
+| Padded first | −0.863 | −0.565 |
+| Padded last | −0.488 | −0.545 |
+| Omit scene 0 | −0.867 | −0.621 |
+| Omit scene 1 | −0.633 | −0.626 |
+| Omit scene 2 | −1.033 | −0.838 |
+| Omit scene 3 | −0.167 | −0.134 |
+
+The mean favors padding under every single-scene omission, but removing scene 3 cuts the estimated frame benefit by about 75%. Scene 3 ran last, so this sample cannot separate scene content from changing clocks or elapsed time. Keep padding optional.
+
+Run `node verify-pitch.mjs` to reproduce the analysis. The output gives pooled median, p95 and count below 20 ms for control and candidate in that order. The arrays `scenes` and `omit` use scene IDs 0 through 3. The synthetic 16-frame fixture checks ordering and duplicate detection only.
+
+For the next idle GPU window, reverse the scene order and double the block length. This tests robustness under both changes together. Keep the paired mode order within each scene and exclude capture block zero.
+
+```sh
+node speed.mjs --width 640 --height 384 --scenes 4 --reverseScenes 1 --modes turbo-fused32-padall-stream,turbo-fused32-padall-pitch-stream --blocks 3 --frames 16 --every 1 --deferred 1 --profile 1 --telemetry 1 --out pitch-reverse
+node verify-pitch.mjs --reverse pitch-reverse.json
+```

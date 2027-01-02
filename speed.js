@@ -1,3 +1,4 @@
+import { sceneOrder } from "./scene-order.js";
 import { joinInput } from "./join-input.js";
 import { timeRenderPasses, renderDurations } from "./render-timing.js";
 import { swapInputs } from "./swap.js";
@@ -172,7 +173,7 @@ async function main() {
     throw Error("Deferred timestamps need streamed turbo and 1–4096 queries");
   const querySet = deferred ? device.createQuerySet({ type: "timestamp", count }) : null;
   const results = [], checks = [];
-  for (let id = first; id < first + scenes; id++) {
+  for (const id of sceneOrder(first, scenes, q.get("reverseScenes") === "1")) {
     const shots = {}, inputs = [];
     for (let b = 0; b < blocks; b++) for (const mode of (b + id) % 2 ? [...modes].reverse() : modes) {
       set(mode); pose(id, 0.15); await pass.render(); pass.resetHistory(); pass.frameIndex = 0;
