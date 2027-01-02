@@ -163,9 +163,9 @@ export function padWindow({ fullWidth, fullHeight }, width, height, channels, fu
   );
 }
 
-export function windowCode({ width, height, channels, sx, sy, pad = false }) {
-  // Offset successive score rows by four extra 32-bit words during normalization.
-  const pitch = pad ? 72 : 64;
+export function windowCode({ width, height, channels, sx, sy, pad = false, wideScores = false }) {
+  // Row padding in half values. Only the first 64 entries hold scores.
+  const pitch = pad ? (wideScores ? 80 : 72) : 64;
   return `${HEAD}${QUANT}
 @group(0) @binding(0) var<storage,read> qkv:array<vec4h>;
 @group(0) @binding(1) var<storage,read> scales:array<f32>;
@@ -382,7 +382,7 @@ export function tiling({ N, residual, partition, rows }) {
 export { streamFrames } from "./stream-frames.js";
 
 const caches = new WeakMap();
-export async function turboKernels(backend, { fuse32 = false, splitOutput = false, padHidden = false, padScores = false, padHalf = false, padQuarter = false, padEighth = false, padAll = false, tile = tiling, kinds = ["gemm_fp8", "window_attend", "vit_attend", "downsample", "upsample_residual", "post_blend"] } = {}) {
+export async function turboKernels(backend, { fuse32 = false, splitOutput = false, wideScores = false, padHidden = false, padScores = false, padHalf = false, padQuarter = false, padEighth = false, padAll = false, tile = tiling, kinds = ["gemm_fp8", "window_attend", "vit_attend", "downsample", "upsample_residual", "post_blend"] } = {}) {
   const net = backend.network, d = net.device;
   if (!caches.has(d)) caches.set(d, new Map());
   const cache = caches.get(d);
@@ -454,7 +454,8 @@ export async function turboKernels(backend, { fuse32 = false, splitOutput = fals
       const [, heads, width, height, channels, sx, sy] = p;
       const prior = await derive(`prior/${id(b[3])}`, heads * 8192, PRIOR, undefined, b[3], heads * 8);
       const pad = padAll || padWindow(net.geometry, width, height, channels, padScores, padHalf, padQuarter, padEighth);
-      const pipeline = await compile(windowCode({ width, height, channels, sx, sy, pad }));
+      const wide = wideScores && padWindow(net.geometry, width, height, channels, true, true);
+      const pipeline = await compile(windowCode({ width, height, channels, sx, sy, pad, wideScores: wide }));
       const windows = Math.ceil((width + sx) / 8) * Math.ceil((height + sy) / 8);
       return { item, kind: 2, pipeline, x: heads, y: Math.min(windows, 65535), z: Math.ceil(windows / 65535),
         bind: group(pipeline, [b[1], b[2], prior, b[6]]) };
