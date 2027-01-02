@@ -1,3 +1,4 @@
+import { joinInput } from "./join-input.js";
 import { timeRenderPasses, renderDurations } from "./render-timing.js";
 import { swapInputs } from "./swap.js";
 import { inputDiff } from "./input-diff.js";
@@ -48,7 +49,9 @@ async function main() {
     if (first !== 2 || scenes !== 1) throw Error("Use --first 2 --scenes 1 for box batching");
     renderer.info.autoReset = false;
   }
-  const family = m => m === batchMode ? "turbo-fused32" :
+  const joinedMode = "turbo-fused32-padall-join-stream";
+  const join = modes.includes(joinedMode) ? joinInput(renderer, pass, backend) : null;
+  const family = m => m === joinedMode ? "turbo-fused32-padall" : m === batchMode ? "turbo-fused32" :
     maskFor.has(m) ? "turbo" : m.replace(/-stream$/, "");
   const variants = modes.filter(m => m.startsWith("turbo"))
     .map(family);
@@ -89,6 +92,7 @@ async function main() {
   const set = (m) => {
     m = String(m);
     toggleBoxes?.(m === batchMode);
+    join?.set(m === joinedMode);
     stream(m.endsWith("-stream"));
     const mask = maskFor.get(m) ?? 7;
     m = family(m);
@@ -178,6 +182,7 @@ async function main() {
             endOfPassWriteIndex: index + 1 };
         }
         if (toggleBoxes) renderer.info.reset();
+        const priorJoins = join?.count;
         const start = performance.now();
         let stats;
         if (slots && i >= 0) {
@@ -190,6 +195,10 @@ async function main() {
         if (i >= 0) {
           const end = performance.now();
           const row = { id, block: b, mode, i, wall: end - start, gpu: stats.network.gpuMilliseconds };
+          if (join) {
+            row.joined = join.count - priorJoins;
+            if (row.joined !== Number(mode === joinedMode)) throw Error("Unexpected joined frame count");
+          }
           if (toggleBoxes) row.draws = renderer.info.render.drawCalls;
           // Host intervals. GPU execution can overlap pass.render().
           if (phases) {

@@ -1,5 +1,7 @@
 # Three.js neural rendering lab
 
+[Combined input and inference submission](JOIN.md)
+
 [Input, output and GPU pass intervals](GAPS.md)
 
 [GPU render passes across four scenes](PASSES.md)
