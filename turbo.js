@@ -379,18 +379,7 @@ export function tiling({ N, residual, partition, rows }) {
 }
 
 // The pinned backend waits for the GPU twice in the middle of every frame, for its timings. This submits and goes on.
-export function streamFrames(backend) {
-  const run = backend.run.bind(backend), net = backend.network;
-  let on = false;
-  backend.run = async (options = {}) => {
-    if (!on || !net.validated || options.until !== undefined) return run(options);
-    const encoder = net.device.createCommandEncoder({ label: "nr frame" });
-    net.recorder.encode(encoder);
-    net.device.queue.submit([encoder.finish()]);
-    return { method: "submitted", gpuMilliseconds: null, wallMilliseconds: 0 };
-  };
-  return (value) => { on = value; };
-}
+export { streamFrames } from "./stream-frames.js";
 
 const caches = new WeakMap();
 export async function turboKernels(backend, { fuse32 = false, splitOutput = false, padScores = false, padHalf = false, padQuarter = false, padEighth = false, padAll = false, tile = tiling, kinds = ["gemm_fp8", "window_attend", "vit_attend", "downsample", "upsample_residual", "post_blend"] } = {}) {

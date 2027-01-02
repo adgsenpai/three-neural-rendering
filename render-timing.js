@@ -1,5 +1,5 @@
 // Instrument only encoders made by this device during one benchmark frame.
-export async function timeRenderPasses(device, pass, querySet, base, slots, trace = false) {
+export async function timeRenderPasses(device, pass, querySet, base, slots, trace = false, prepare = null) {
   const create = device.createCommandEncoder;
   const present = pass.present;
   let displaying = false, network = false;
@@ -17,14 +17,14 @@ export async function timeRenderPasses(device, pass, querySet, base, slots, trac
           const writes = descriptor.timestampWrites;
           if (writes) {
             if (network || writes.querySet !== querySet || writes.beginningOfPassWriteIndex !== base - 2 ||
-                writes.endOfPassWriteIndex !== base - 1 || labels.join() !== "sceneGpu,inputGpu")
+                writes.endOfPassWriteIndex !== base - 1 || labels.join() !== (prepare ? "" : "sceneGpu,inputGpu"))
               throw Error("Unexpected network timestamp layout");
             network = true;
             return compute.call(this, descriptor);
           }
           if (labels.length >= slots) throw Error("Unexpected compute pass");
           const index = base + labels.length * 2;
-          labels.push(network ? "outputGpu" : "inputGpu");
+          labels.push(network && labels.length > 1 ? "outputGpu" : "inputGpu");
           return compute.call(this, { ...descriptor, timestampWrites: {
             querySet, beginningOfPassWriteIndex: index, endOfPassWriteIndex: index + 1
           } });
@@ -42,6 +42,7 @@ export async function timeRenderPasses(device, pass, querySet, base, slots, trac
       };
       return encoder;
     };
+    prepare?.();
     const stats = await pass.render();
     if (!stats?.ran || !labels.includes("sceneGpu") || !labels.includes("presentGpu"))
       throw Error("Missing scene, network or presentation");

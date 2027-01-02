@@ -1,5 +1,7 @@
 # Three.js neural rendering lab
 
+[Pre-encoding inference](EARLY.md)
+
 [Combined input and inference submission](JOIN.md)
 
 [Input, output and GPU pass intervals](GAPS.md)

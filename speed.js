@@ -49,9 +49,10 @@ async function main() {
     if (first !== 2 || scenes !== 1) throw Error("Use --first 2 --scenes 1 for box batching");
     renderer.info.autoReset = false;
   }
+  const earlyMode = "turbo-fused32-padall-early-stream";
   const joinedMode = "turbo-fused32-padall-join-stream";
   const join = modes.includes(joinedMode) ? joinInput(renderer, pass, backend) : null;
-  const family = m => m === joinedMode ? "turbo-fused32-padall" : m === batchMode ? "turbo-fused32" :
+  const family = m => m === joinedMode || m === earlyMode ? "turbo-fused32-padall" : m === batchMode ? "turbo-fused32" :
     maskFor.has(m) ? "turbo" : m.replace(/-stream$/, "");
   const variants = modes.filter(m => m.startsWith("turbo"))
     .map(family);
@@ -183,18 +184,21 @@ async function main() {
         }
         if (toggleBoxes) renderer.info.reset();
         const priorJoins = join?.count;
+        const prepare = mode === earlyMode ? stream.prepare : null;
         const start = performance.now();
         let stats;
         if (slots && i >= 0) {
-          const timed = await timeRenderPasses(device, pass, querySet, results.length * stride + 2, slots, trace);
+          const timed = await timeRenderPasses(device, pass, querySet, results.length * stride + 2, slots, trace, prepare);
           layouts.push(timed.labels);
           stats = timed.stats;
-        } else stats = await pass.render();
+        } else { prepare?.(); stats = await pass.render(); }
+        if (prepare) stream.assertConsumed();
         const returned = phases ? performance.now() : 0;
         await device.queue.onSubmittedWorkDone();
         if (i >= 0) {
           const end = performance.now();
           const row = { id, block: b, mode, i, wall: end - start, gpu: stats.network.gpuMilliseconds };
+          if (modes.includes(earlyMode)) row.prepared = Number(!!prepare);
           if (join) {
             row.joined = join.count - priorJoins;
             if (row.joined !== Number(mode === joinedMode)) throw Error("Unexpected joined frame count");
