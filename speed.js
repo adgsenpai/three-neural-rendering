@@ -150,7 +150,8 @@ async function main() {
     }
   }
   // Reserve one query pair per measured frame. Resolve only after the last scene.
-  const slots = q.has("renderTimes") ? 4 : 0;
+  const trace = q.has("traceGpu");
+  const slots = trace || q.has("renderTimes") ? 4 : 0;
   const stride = 2 + slots * 2, layouts = [];
   const deferred = q.has("deferred") || slots > 0;
   const inspect = q.has("inputs");
@@ -180,7 +181,7 @@ async function main() {
         const start = performance.now();
         let stats;
         if (slots && i >= 0) {
-          const timed = await timeRenderPasses(device, pass, querySet, results.length * stride + 2, slots);
+          const timed = await timeRenderPasses(device, pass, querySet, results.length * stride + 2, slots, trace);
           layouts.push(timed.labels);
           stats = timed.stats;
         } else stats = await pass.render();

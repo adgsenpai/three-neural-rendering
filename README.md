@@ -1,5 +1,7 @@
 # Three.js neural rendering lab
 
+[Input, output and GPU pass intervals](GAPS.md)
+
 [GPU render passes across four scenes](PASSES.md)
 
 [Padding all 62 attention passes](PADALL.md)
