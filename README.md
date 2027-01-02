@@ -1,5 +1,7 @@
 # Three.js neural rendering lab
 
+[GPU render passes across four scenes](PASSES.md)
+
 [Padding all 62 attention passes](PADALL.md)
 
 [Attention timing and GPU power limits](CLOCK.md)

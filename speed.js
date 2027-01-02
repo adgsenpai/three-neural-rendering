@@ -1,3 +1,4 @@
+import { timeRenderPasses, renderDurations } from "./render-timing.js";
 import { swapInputs } from "./swap.js";
 import { inputDiff } from "./input-diff.js";
 import { sequenceMeter } from "./sequence.js";
@@ -149,17 +150,19 @@ async function main() {
     }
   }
   // Reserve one query pair per measured frame. Resolve only after the last scene.
-  const deferred = q.has("deferred");
+  const slots = q.has("renderTimes") ? 4 : 0;
+  const stride = 2 + slots * 2, layouts = [];
+  const deferred = q.has("deferred") || slots > 0;
   const inspect = q.has("inputs");
   if (inspect && (!toggleBoxes || !q.has("every") || width % 32 ||
       modes.join() !== "turbo-fused32-stream," + batchMode ||
       frames * width * height > 5000000))
     throw Error("Use paired boxes, --every 1 and aligned, bounded input capture");
   const phases = q.has("phases") || deferred;
-  const count = 2 * frames * blocks * scenes * modes.length;
+  const count = stride * frames * blocks * scenes * modes.length;
   if (deferred && (count < 2 || count > 4096 || !Number.isInteger(count) ||
       !modes.every(m => m.startsWith("turbo") && m.endsWith("-stream"))))
-    throw Error("Deferred timestamps need streamed turbo and 1–2048 frames");
+    throw Error("Deferred timestamps need streamed turbo and 1–4096 queries");
   const querySet = deferred ? device.createQuerySet({ type: "timestamp", count }) : null;
   const results = [], checks = [];
   for (let id = first; id < first + scenes; id++) {
@@ -169,12 +172,18 @@ async function main() {
       for (let i = -5; i < frames; i++) {
         pose(id, 0.25 + i * 0.02);
         if (querySet && i >= 0) {
-          const index = results.length * 2;
+          const index = results.length * stride;
           net.recorder.frameTimestamps = { querySet, beginningOfPassWriteIndex: index,
             endOfPassWriteIndex: index + 1 };
         }
         if (toggleBoxes) renderer.info.reset();
-        const start = performance.now(), stats = await pass.render();
+        const start = performance.now();
+        let stats;
+        if (slots && i >= 0) {
+          const timed = await timeRenderPasses(device, pass, querySet, results.length * stride + 2, slots);
+          layouts.push(timed.labels);
+          stats = timed.stats;
+        } else stats = await pass.render();
         const returned = phases ? performance.now() : 0;
         await device.queue.onSubmittedWorkDone();
         if (i >= 0) {
@@ -231,7 +240,9 @@ async function main() {
       await read.mapAsync(GPUMapMode.READ);
       const ticks = new BigUint64Array(read.getMappedRange());
       results.forEach((row, i) => {
-        const elapsed = ticks[2*i+1] - ticks[2*i];
+        const base = stride * i;
+        if (slots) Object.assign(row, renderDurations(ticks, base + 2, layouts[i]));
+        const elapsed = ticks[base+1] - ticks[base];
         if (elapsed <= 0n || row.gpu != null) throw Error("Invalid streamed timestamp pair");
         row.gpu = Number(elapsed) / 1e6;
       });
